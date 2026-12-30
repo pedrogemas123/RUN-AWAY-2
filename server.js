@@ -166,7 +166,7 @@ wss.on('connection',w=>{
         w.lastStateAt=now;
         const noise=Number(m.noise),state={t:'s',name:w.name,x,z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),
           hidden:m.hidden===true,crouched:m.crouched===true,noise:Number.isFinite(noise)?Math.max(0,Math.min(5,noise)):0,
-          flashlight:m.flashlight===true};
+          flashlight:m.flashlight===true,dead:m.dead===true};
         g.states[w.name]=state;cast(g,state,w);break;
       }
       case 'lucas':{

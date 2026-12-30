@@ -170,22 +170,48 @@ function createPlayerAvatar(name,x,z){
 function syncPlayerState(state){
  if(!G||!state||typeof state.name!=='string'||state.name===me||!Number.isFinite(state.x)||!Number.isFinite(state.z))return;
  let player=G.players[state.name];
- if(!player)player=G.players[state.name]={x:state.x,z:state.z,yaw:0,hidden:false,crouched:false};
+ if(!player)player=G.players[state.name]={x:state.x,z:state.z,yaw:0,hidden:false,crouched:false,dead:false};
  Object.assign(player,{x:state.x,z:state.z,yaw:Number.isFinite(state.yaw)?state.yaw:0,hidden:state.hidden===true,
-  crouched:state.crouched===true,noise:Number.isFinite(state.noise)?Math.max(0,Math.min(5,state.noise)):0,flashlight:state.flashlight===true});
+  crouched:state.crouched===true,noise:Number.isFinite(state.noise)?Math.max(0,Math.min(5,state.noise)):0,
+  flashlight:state.flashlight===true,dead:state.dead===true});
  if(!G.playerModels[state.name])createPlayerAvatar(state.name,state.x,state.z);
+ if(G.host&&G.dead&&activePlayerCount()===0)finish('Todos os jogadores morreram na casa de Lucas.');
+}
+function activePlayerCount(){
+ if(!G)return 0;let count=G.dead?0:1;
+ for(const [name,state] of Object.entries(G.players)){if(name!==me&&!state.dead)count++}
+ return count;
+}
+function followNextPlayer(){
+ if(!G)return;const alive=Object.entries(G.players).filter(([name,state])=>name!==me&&!state.dead).map(([name])=>name);
+ if(!alive.length){G.followName=null;return}
+ const index=alive.indexOf(G.followName);G.followName=alive[(index+1)%alive.length];
+}
+function cycleSpectator(){followNextPlayer();message(G.followName?'Assistindo '+G.followName+' · Tab alterna':'Nenhum jogador vivo.',3)}
+function updateSpectatorCamera(){
+ if(!G||!G.spectator)return;
+ let state=G.players[G.followName];
+ if(!state||state.dead){followNextPlayer();state=G.players[G.followName]}
+ if(state){G.camera.position.set(state.x,state.crouched?.85:1.7,state.z);G.camera.rotation.set(G.pitch,state.yaw||0,0,'YXZ')}
+}
+function handlePlayerDeath(){
+ if(!G)return;G.dead=true;G.hidden=false;G.spectator=true;G.deadStateSent=true;
+ tx({t:'s',x:G.x,z:G.z,yaw:G.yaw,hidden:false,crouched:G.crouched,noise:0,flashlight:false,dead:true});
+ if(activePlayerCount()===0){finish('Todos os jogadores morreram na casa de Lucas.');return}
+ G.followName=null;followNextPlayer();message('Você caiu. Continue acompanhando a equipe · Tab alterna jogadores.',7);
 }
 function removeRemotePlayer(name){
  if(!G)return;const model=G.playerModels[name];
  if(model){G.scene.remove(model);model.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose()}});delete G.playerModels[name]}
  delete G.players[name];
+ if(G.followName===name){G.followName=null;followNextPlayer()}
 }
 function updateRemotePlayers(dt){
  if(!G)return;const amount=Math.min(1,dt*12);
  for(const [name,model] of Object.entries(G.playerModels)){
   const state=G.players[name];if(!state)continue;
   model.position.x+=(state.x-model.position.x)*amount;model.position.z+=(state.z-model.position.z)*amount;
-  model.rotation.y=state.yaw;model.visible=!state.hidden;
+  model.rotation.y=state.yaw;model.visible=!state.hidden&&!state.dead;
  }
 }
 
@@ -202,7 +228,7 @@ function startGame(m){
   items:[],picked:new Set(m.picked||[]),difficulty:m.difficulty||$('dificuldade').value,message:'',messageTime:0,
   lucas:{x:15,z:4,yaw:0,state:'Patrulhando',target:null,lastSeen:null,search:0,rest:0,doors:null},host:playerNames[0]===me,
   doorsOpen:{},gameTime:0,noise:0,uiCode:'',cameraMode:false,keypadMode:false,secret:false,power:true,
-  players:{},playerModels:{},lastStateSync:0,lastLucasSync:0,firstFrame:true};
+  players:{},playerModels:{},lastStateSync:0,lastLucasSync:0,catchCooldown:{},dead:false,deadStateSent:false,followName:null,firstFrame:true};
  G.scene.fog=new THREE.FogExp2(0x09090b,.027);G.scene.add(new THREE.AmbientLight(0x706a78,.32));
  G.camera.rotation.order='YXZ';G.scene.add(G.camera);
 
@@ -298,9 +324,10 @@ function startGame(m){
   const state=playerStates.find(s=>s.name===name),point=spawnPositions[index%spawnPositions.length];
   G.players[name]={x:Number.isFinite(state?.x)?state.x:point[0],z:Number.isFinite(state?.z)?state.z:point[1],
    yaw:Number.isFinite(state?.yaw)?state.yaw:Math.PI,lives:3,hidden:state?.hidden===true,crouched:state?.crouched===true,
-   noise:Number.isFinite(state?.noise)?state.noise:0,flashlight:state?.flashlight===true};
+   noise:Number.isFinite(state?.noise)?state.noise:0,flashlight:state?.flashlight===true,dead:state?.dead===true};
   if(name!==me)createPlayerAvatar(name,G.players[name].x,G.players[name].z);
  });
+ if(G.spectator)G.followName=playerNames.find(name=>name!==me&&!G.players[name]?.dead)||null;
  if(m.lucas&&Number.isFinite(m.lucas.x)&&Number.isFinite(m.lucas.z)){
   Object.assign(G.lucas,m.lucas);G.lucas.group.position.set(m.lucas.x,0,m.lucas.z);
  }
@@ -410,9 +437,9 @@ function lineOfSight(ax,az,bx,bz){
  return true;
 }
 function playerTargets(){
- const targets=[{name:me,x:G.x,z:G.z,hidden:G.hidden,crouched:G.crouched,noise:G.noise,flashlight:G.flashlight&&G.bat>0}];
+ const targets=G.dead?[]:[{name:me,x:G.x,z:G.z,hidden:G.hidden,crouched:G.crouched,noise:G.noise,flashlight:G.flashlight&&G.bat>0}];
  for(const [name,state] of Object.entries(G.players)){
-  if(name===me||!Number.isFinite(state.x)||!Number.isFinite(state.z))continue;
+  if(name===me||state.dead||!Number.isFinite(state.x)||!Number.isFinite(state.z))continue;
   targets.push({name,x:state.x,z:state.z,hidden:state.hidden,crouched:state.crouched,noise:state.noise||0,flashlight:state.flashlight===true});
  }
  return targets;
@@ -437,12 +464,12 @@ function findStep(x,z,tx,tz){
  return cur.split(',').map(Number);
 }
 function updateLucas(dt){
- const L=G.lucas;if(G.spectator||!G.host)return;
+ const L=G.lucas;if(!G.host)return;
  const dif={easy:{range:5,speed:.75,search:7},normal:{range:7,speed:.95,search:9},hard:{range:9,speed:1.25,search:12},nightmare:{range:11,speed:1.55,search:15}}[G.difficulty]||{range:7,speed:.95,search:9};
  const players=playerTargets();
  const seen=players.map(player=>({player,dist:Math.hypot(player.x-L.x,player.z-L.z)}))
   .filter(entry=>{
-   const player=entry.player;if(player.hidden||entry.dist>(player.crouched?dif.range*.68:dif.range))return false;
+   const player=entry.player;if(player.hidden||(G.catchCooldown[player.name]||0)>Date.now()||entry.dist>(player.crouched?dif.range*.68:dif.range))return false;
    const angle=Math.atan2(player.x-L.x,player.z-L.z)-L.yaw;
    return Math.abs(Math.atan2(Math.sin(angle),Math.cos(angle)))<1.15&&lineOfSight(L.x,L.z,player.x,player.z);
   }).sort((a,b)=>a.dist-b.dist)[0];
@@ -464,8 +491,8 @@ function updateLucas(dt){
  if(L.state==='Procurando'&&targetPlayer?.hidden&&Math.hypot(L.x-targetPlayer.x,L.z-targetPlayer.z)<1.2){
   L.state='Investigando esconderijos';L.search=dif.search*.5;
   if(Math.random()<.25){
-   if(targetPlayer.name===me){G.hidden=false;G.lives--;message('Lucas encontrou você.',5);say('Eu sei que você está aí');if(G.lives<=0){finish('Você morreu na casa de Lucas');return}}
-   else tx({t:'caught',name:targetPlayer.name});
+   if(targetPlayer.name===me){G.hidden=false;G.lives--;message('Lucas encontrou você.',5);say('Eu sei que você está aí');if(G.lives<=0){handlePlayerDeath();if(!G)return}}
+   else{G.catchCooldown[targetPlayer.name]=Date.now()+4000;tx({t:'caught',name:targetPlayer.name})}
   }
  }
  if(L.state==='Investigando som'&&target&&Math.hypot(L.x-target.x,L.z-target.z)<.8){L.state='Procurando';L.target=null}
@@ -476,8 +503,8 @@ function updateLucas(dt){
   L.state='Procurando';L.lastSeen={x:pursued.x,z:pursued.z};L.search=dif.search;L.target=L.lastSeen;
   if(pursued.name===me&&G.protected<=0){
    G.lives--;G.protected=4;G.x=G.spawn[0];G.z=G.spawn[1];G.camera.position.set(G.x,G.crouched?.85:1.7,G.z);message('Lucas te pegou. Vida restante: '+G.lives,5);say('Te peguei');
-   if(G.lives<=0){finish('Você morreu na casa de Lucas');return}
-  }else if(pursued.name!==me)tx({t:'caught',name:pursued.name});
+   if(G.lives<=0){handlePlayerDeath();if(!G)return}
+  }else if(pursued.name!==me){G.catchCooldown[pursued.name]=Date.now()+4000;tx({t:'caught',name:pursued.name})}
  }
 }
 
@@ -524,18 +551,21 @@ function loop(now){
  const dt=Math.min(.05,(now-last)/1000);last=now;G.gameTime+=dt;G.protected-=dt;G.noise*=Math.pow(.08,dt);
  G.flashlight=G.flashlight??true;
  if(!G.spectator&&!G.cameraMode&&!G.keypadMode){
-  movePlayer(dt);if(G.host)updateLucas(dt);if(!G)return;
+  movePlayer(dt);
   G.bat-=G.flashlight?(dt*.42):0;if(G.bat<0)G.bat=0;if(G.bat<12&&G.bat>0&&Math.random()<.015)sound(500,.04,.03,'sine');
   G.flash.visible=G.flashlight&&G.bat>0;
   $('batteryFill').style.width=Math.max(0,G.bat)+'%';$('batteryFill').style.background=G.bat<20?'#a82424':G.bat<45?'#b49a55':'#cbd0a8';
  }
- if(!G.spectator&&now-G.lastStateSync>=100){
-  G.lastStateSync=now;tx({t:'s',x:G.x,z:G.z,yaw:G.yaw,hidden:G.hidden,crouched:G.crouched,noise:G.noise,flashlight:G.flashlight&&G.bat>0});
+ if(G.host&&!G.cameraMode&&!G.keypadMode){updateLucas(dt);if(!G)return}
+ if((!G.spectator||G.dead&&!G.deadStateSent)&&now-G.lastStateSync>=100){
+  G.lastStateSync=now;tx({t:'s',x:G.x,z:G.z,yaw:G.yaw,hidden:G.hidden,crouched:G.crouched,noise:G.noise,flashlight:G.flashlight&&G.bat>0,dead:G.dead===true});
+  if(G.dead)G.deadStateSent=true;
  }
  if(G.host&&now-G.lastLucasSync>=160){
   G.lastLucasSync=now;tx({t:'lucas',x:G.lucas.x,z:G.lucas.z,yaw:G.lucas.group.rotation.y,state:G.lucas.state});
  }
  updateRemotePlayers(dt);
+ updateSpectatorCamera();
  if(G.messageTime>0){G.messageTime-=dt;$('message').textContent=G.message}else{$('message').textContent=''}
  if(G.cameraMode){
   const pos=G.cameraPositions[G.cameraIndex];G.cctv.position.set(pos[0],pos[1],pos[2]);
@@ -553,7 +583,7 @@ function loop(now){
   if(!G.inventory.has('exitPass')&&Math.hypot(G.x-20.5,G.z-17.5)<1&&G.inventory.has('screwdriver')&&G.inventory.has('gear')&&G.inventory.has('fuse')){G.inventory.set('exitPass',{name:'Acesso à saída'});updateInventory();const gate=G.doors.garageGate;gate.userData.locked=false;message('As peças encaixaram. O portão da garagem está destrancado.',6)}
  }
  const room=roomName(G.x,G.z);
- $('hud').textContent='RUN WAY 2  |  '+room+'\nVidas: '+'♥'.repeat(G.lives)+'  Bateria: '+Math.ceil(G.bat)+'%  Estado: '+G.lucas.state+'\nF lanterna · C agacha · I inventário · E interage · Esc pausa';
+ $('hud').textContent='RUN WAY 2  |  '+room+'\nVidas: '+'♥'.repeat(G.lives)+'  Bateria: '+Math.ceil(G.bat)+'%  Estado: '+G.lucas.state+'\nF lanterna · C agacha · I inventário · E interage · Esc pausa'+(G.spectator?'\nEspectando: '+(G.followName||'ninguém')+' · Tab alterna':'');
  renderer.render(G.scene,G.camera);
 }
 
@@ -561,6 +591,7 @@ window.onkeydown=e=>{
  if(!G)return;
  G.keys[e.code]=true;
  if(e.repeat)return;
+ if(e.code==='Tab'&&G.spectator){e.preventDefault();cycleSpectator()}
  if(e.code==='KeyE')interact();
  if(e.code==='KeyI')$('inventory').classList.toggle('on');
  if(e.code==='KeyF')G.flashlight=!G.flashlight;
@@ -587,9 +618,9 @@ ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}
  else if(m.t==='lucas'&&G){G.lucas.x=m.x;G.lucas.z=m.z;G.lucas.yaw=m.yaw;G.lucas.state=m.state||G.lucas.state;G.lucas.group.position.set(m.x,0,m.z);G.lucas.group.rotation.y=m.yaw}
  else if(m.t==='gone'&&G)removeRemotePlayer(m.name)
  else if(m.t==='host'&&G)G.host=m.name===me
- else if(m.t==='caught'&&G&&m.name===me){
+ else if(m.t==='caught'&&G&&m.name===me&&!G.dead){
   G.lives--;G.protected=4;G.hidden=false;G.x=G.spawn[0];G.z=G.spawn[1];G.camera.position.set(G.x,G.crouched?.85:1.7,G.z);
-  message('Lucas te pegou. Vida restante: '+G.lives,5);say('Te peguei');if(G.lives<=0)finish('Você morreu na casa de Lucas');
+  message('Lucas te pegou. Vida restante: '+G.lives,5);say('Te peguei');if(G.lives<=0)handlePlayerDeath();
  }
  else if(m.t==='pick'&&G){G.picked.add(m.id);for(const o of G.items){if(o.userData.item?.id===m.id)o.visible=false}}
  else if(m.t==='door'&&G){const d=G.doors[m.k];if(d){d.userData.open=m.open;d.rotation.y=d.userData.baseRot+(m.open?Math.PI*.48:0)}}

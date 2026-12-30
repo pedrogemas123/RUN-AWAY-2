@@ -92,6 +92,16 @@ let audioCtx,me='',G=null,renderer,ws,lobbyJoined=false;
 function error(m){$('erro').textContent=m;$('erro').style.display='block'}
 $('erro').onclick=()=>$('erro').style.display='none';
 window.onerror=(m,s,l)=>error('Erro no jogo: '+m+' (linha '+l+')');
+function requestGamePointerLock(){
+ const handleFailure=reason=>{
+  if(reason?.name==='NotAllowedError'||reason?.name==='WrongDocumentError'){message('Clique na tela para retomar o controle.',3);return}
+  error('Falha ao capturar o mouse: '+(reason?.message||String(reason)));
+ };
+ try{
+  const request=renderer.domElement.requestPointerLock();
+  if(request&&typeof request.catch==='function')request.catch(handleFailure);
+ }catch(reason){handleFailure(reason)}
+}
 function sound(f=220,d=.12,v=.08,type='sine'){try{audioCtx=audioCtx||new AudioContext();const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type=type;o.frequency.value=f;g.gain.setValueAtTime(v,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(.001,audioCtx.currentTime+d);o.connect(g).connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+d)}catch{}}
 function say(t){if(speechSynthesis){const u=new SpeechSynthesisUtterance(t);u.lang='pt-BR';u.pitch=.16;u.rate=.82;speechSynthesis.cancel();speechSynthesis.speak(u)}}
 function message(t,d=4){if(G){G.message=t;G.messageTime=d}}
@@ -109,7 +119,7 @@ $('grupoNovo').onclick=()=>tx({t:'create'});
 $('grupoEntrar').onclick=()=>tx({t:'join',code:$('cod').value});
 $('sair').onclick=()=>{localStorage.removeItem('rw2token');location.reload()};
 $('leave').onclick=()=>{tx({t:'leave'});exitGame('Você saiu da partida.')};
-$('resume').onclick=()=>{$('pause').classList.remove('on');renderer.domElement.requestPointerLock()};
+$('resume').onclick=()=>{$('pause').classList.remove('on');requestGamePointerLock()};
 $('voltar').onclick=()=>{show('menu');tx({t:'friends'})};
 
 // 30 room/area definitions; these are mapped to a coherent 42 x 24 house.
@@ -244,7 +254,7 @@ function startGame(m){
  const playerNames=Array.isArray(m.players)?m.players:[],playerIndex=Math.max(0,playerNames.indexOf(me)),spawn=spawnPositions[playerIndex%spawnPositions.length];
  const playerStates=Array.isArray(m.states)?m.states:[];
  colliders.clear();
- if(!renderer){renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.shadowMap.enabled=true;renderer.domElement.onclick=()=>renderer.domElement.requestPointerLock()}
+ if(!renderer){renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.shadowMap.enabled=true;renderer.domElement.onclick=()=>requestGamePointerLock()}
  document.body.prepend(renderer.domElement);renderer.domElement.style.position='fixed';renderer.domElement.style.inset='0';renderer.domElement.style.width='100%';renderer.domElement.style.height='100%';
  $('cameraView').classList.remove('on');renderer.setSize(innerWidth,innerHeight);renderer.domElement.style.display='block';
  show('');
@@ -485,7 +495,7 @@ function interact(){
  if(o.name==='Painel de acesso'){G.keypadMode=true;$('keypad').classList.add('on');document.exitPointerLock();return}
  if(o.name==='Monitor'||o===G.monitor){openCamera();return}
 }
-function openCamera(){G.cameraMode=!G.cameraMode;$('cameraView').classList.toggle('on',G.cameraMode);if(G.cameraMode){G.cameraIndex=0;document.exitPointerLock();message('Câmeras reais: Q alterna · Esc sai',5)}else{renderer.domElement.requestPointerLock();$('cameraView').classList.remove('on')}}
+function openCamera(){G.cameraMode=!G.cameraMode;$('cameraView').classList.toggle('on',G.cameraMode);if(G.cameraMode){G.cameraIndex=0;document.exitPointerLock();message('Câmeras reais: Q alterna · Esc sai',5)}else{requestGamePointerLock();$('cameraView').classList.remove('on')}}
 function movePlayer(dt){
  if(G.hidden||G.spectator||G.keypadMode||G.cameraMode)return;
  const forward=(G.keys.KeyW?1:0)-(G.keys.KeyS?1:0),side=(G.keys.KeyD?1:0)-(G.keys.KeyA?1:0);
@@ -598,7 +608,7 @@ function openCamera(){
   G.camera=G.cctv;message('Câmeras reais: Q alterna · Esc sai',5);
  }else{
   document.body.appendChild(renderer.domElement);renderer.domElement.style.position='fixed';renderer.domElement.style.inset='0';renderer.domElement.style.width='100%';renderer.domElement.style.height='100%';renderer.setSize(innerWidth,innerHeight);
-  G.camera=G.playerCamera||G.camera;renderer.domElement.requestPointerLock();
+  G.camera=G.playerCamera||G.camera;requestGamePointerLock();
  }
 }
 function nextCamera(){G.cameraIndex=(G.cameraIndex+1)%G.cameraNames.length}
@@ -617,7 +627,7 @@ function keypadPress(n){
 for(const n of ['1','2','3','4','5','6','7','8','9','C','0','OK']){
  const b=document.createElement('button');b.textContent=n;b.onclick=()=>keypadPress(n);$('keypadGrid').appendChild(b);
 }
-$('keypadClose').onclick=()=>{$('keypad').classList.remove('on');G.keypadMode=false;renderer.domElement.requestPointerLock()};
+$('keypadClose').onclick=()=>{$('keypad').classList.remove('on');G.keypadMode=false;requestGamePointerLock()};
 
 function finish(text){
  if(!G)return;$('fimTxt').textContent=text;$('fimTitle').textContent='RUN WAY 2';show('fim');renderer.setAnimationLoop(null);document.exitPointerLock();

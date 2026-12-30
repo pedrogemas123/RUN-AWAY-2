@@ -583,7 +583,7 @@ function loop(now){
   if(!G.inventory.has('exitPass')&&Math.hypot(G.x-20.5,G.z-17.5)<1&&G.inventory.has('screwdriver')&&G.inventory.has('gear')&&G.inventory.has('fuse')){G.inventory.set('exitPass',{name:'Acesso à saída'});updateInventory();const gate=G.doors.garageGate;gate.userData.locked=false;message('As peças encaixaram. O portão da garagem está destrancado.',6)}
  }
  const room=roomName(G.x,G.z);
- $('hud').textContent='RUN WAY 2  |  '+room+'\nVidas: '+'♥'.repeat(G.lives)+'  Bateria: '+Math.ceil(G.bat)+'%  Estado: '+G.lucas.state+'\nF lanterna · C agacha · I inventário · E interage · Esc pausa'+(G.spectator?'\nEspectando: '+(G.followName||'ninguém')+' · Tab alterna':'');
+ $('hud').textContent='RUN WAY 2  |  '+room+'\nVidas: '+'♥'.repeat(G.lives)+'  Bateria: '+Math.ceil(G.bat)+'%  Estado: '+G.lucas.state+'\nF lanterna · Ctrl/C agacha · I inventário · E interage · Esc pausa'+(G.spectator?'\nEspectando: '+(G.followName||'ninguém')+' · Tab alterna':'');
  renderer.render(G.scene,G.camera);
 }
 
@@ -595,7 +595,7 @@ window.onkeydown=e=>{
  if(e.code==='KeyE')interact();
  if(e.code==='KeyI')$('inventory').classList.toggle('on');
  if(e.code==='KeyF')G.flashlight=!G.flashlight;
- if(e.code==='KeyC')G.crouched=!G.crouched;
+ if(e.code==='KeyC'||e.code==='ControlLeft'||e.code==='ControlRight')G.crouched=!G.crouched;
  if(e.code==='KeyG')dropSelected();
  if(e.code==='Digit1'||e.code==='Digit2'||e.code==='Digit3'||e.code==='Digit4'||e.code==='Digit5'||e.code==='Digit6'||e.code==='Digit7'||e.code==='Digit8'||e.code==='Digit9'){
   const ids=[...G.inventory.keys()],n=+e.code.slice(-1)-1;if(ids[n]){G.selected=ids[n];updateInventory()}

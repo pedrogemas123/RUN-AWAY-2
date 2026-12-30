@@ -50,10 +50,8 @@ button:hover{filter:brightness(1.18)}
   <h1>RUN WAY 2</h1>
   <p class="subtitle">Lucas te sequestrou. A casa guarda segredos. A saída exige que você escute, observe e sobreviva.</p>
   <div class="panel">
-    <input id="email" type="email" placeholder="Email">
-    <input id="senha" type="password" placeholder="Senha">
-    <input id="nome" placeholder="Nome da conta">
-    <br><button id="entrar">ENTRAR COM EMAIL</button><button id="criar">CRIAR CONTA</button>
+    <p class="small">Entre ou crie sua conta usando sua conta Google.</p>
+    <button id="googleLogin" class="primary">ENTRAR COM GOOGLE</button>
     <br><button id="visitante">ENTRAR COMO VISITANTE</button>
     <p class="small">Visitante entra sem cadastro e recebe um nome temporário.</p>
   </div>
@@ -92,10 +90,13 @@ function say(t){if(speechSynthesis){const u=new SpeechSynthesisUtterance(t);u.la
 function message(t,d=4){if(G){G.message=t;G.messageTime=d}}
 try{ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+(location.host||'localhost:3000'))}catch(e){error('Servidor indisponível')}
 const tx=o=>ws&&ws.readyState===1?ws.send(JSON.stringify(o)):error('Sem conexão com o servidor.');
-ws.onopen=()=>{if(localStorage.rw2token)tx({t:'resume',token:localStorage.rw2token})};
+const query=new URLSearchParams(location.search),googleCode=query.get('google_code'),authError=query.get('auth_error');
+if(googleCode||authError)history.replaceState(null,'',location.pathname);
+const authErrors={google_not_configured:'O login do Google ainda não foi configurado no Render.',google_denied:'O login do Google foi cancelado.',google_failed:'Não foi possível validar sua conta Google. Tente novamente.'};
+if(authError)error(authErrors[authError]||'Falha no login com Google.');
+ws.onopen=()=>{if(googleCode)tx({t:'googleCode',code:googleCode});else if(localStorage.rw2token)tx({t:'resume',token:localStorage.rw2token})};
 ws.onclose=()=>error('Conexão perdida. Recarregue a página.');
-$('entrar').onclick=()=>{audioCtx=audioCtx||new AudioContext();tx({t:'login',email:$('email').value,pass:$('senha').value})};
-$('criar').onclick=()=>tx({t:'signup',email:$('email').value,pass:$('senha').value,name:$('nome').value});
+$('googleLogin').onclick=()=>{location.href='/auth/google'};
 $('visitante').onclick=()=>{localStorage.removeItem('rw2token');tx({t:'guest'})};
 $('jogar').onclick=()=>tx({t:'play',difficulty:$('dificuldade').value});
 $('continuar').onclick=()=>tx({t:'play',difficulty:$('dificuldade').value});

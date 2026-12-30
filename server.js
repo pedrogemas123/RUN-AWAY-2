@@ -8,9 +8,80 @@ function make(email,pass,name){const salt=crypto.randomBytes(8).toString('hex');
 const {EMAIL_DONO,SENHA_DONO,NOME_DONO='Parisi'}=process.env;
 if(EMAIL_DONO&&SENHA_DONO)make(EMAIL_DONO.trim().toLowerCase(),SENHA_DONO,NOME_DONO);
 
-const server=http.createServer((q,r)=>{r.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});fs.createReadStream(__dirname+'/index.html').pipe(r)});
+const tokens=new Map(),online=new Map(),rooms=new Map(),guestUsers=new Map(),oauthStates=new Map(),googleCodes=new Map();
+const googleCallbackUrl=()=>process.env.GOOGLE_CALLBACK_URL||
+  ((process.env.RENDER_EXTERNAL_URL||'https://run-away-2-neai.onrender.com').replace(/\/$/,'')+'/auth/google/callback');
+const oauthCookie='rw2_google_state';
+function cookieValue(header,name){
+  const entry=String(header||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(name+'='));
+  return entry?decodeURIComponent(entry.slice(name.length+1)):'';
+}
+function oauthError(r,code){
+  r.writeHead(302,{Location:'/?auth_error='+encodeURIComponent(code),
+    'Set-Cookie':oauthCookie+'=; Path=/auth/google/callback; HttpOnly; Secure; SameSite=Lax; Max-Age=0',
+    'Cache-Control':'no-store'}).end();
+}
+async function completeGoogleLogin(req,res,url){
+  const state=url.searchParams.get('state')||'',cookie=cookieValue(req.headers.cookie,oauthCookie);
+  const expires=oauthStates.get(state);
+  oauthStates.delete(state);
+  if(!state||state!==cookie||!expires||expires<Date.now())return oauthError(res,'google_failed');
+  if(url.searchParams.has('error'))return oauthError(res,'google_denied');
+  if(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET)return oauthError(res,'google_not_configured');
+  try{
+    const tokenResponse=await fetch('https://oauth2.googleapis.com/token',{
+      method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams({code:url.searchParams.get('code')||'',client_id:process.env.GOOGLE_CLIENT_ID,
+        client_secret:process.env.GOOGLE_CLIENT_SECRET,redirect_uri:googleCallbackUrl(),grant_type:'authorization_code'})
+    });
+    if(!tokenResponse.ok)throw new Error('Google token exchange failed: '+tokenResponse.status);
+    const tokenData=await tokenResponse.json();
+    const profileResponse=await fetch('https://openidconnect.googleapis.com/v1/userinfo',{
+      headers:{Authorization:'Bearer '+tokenData.access_token}
+    });
+    if(!profileResponse.ok)throw new Error('Google profile request failed: '+profileResponse.status);
+    const profile=await profileResponse.json();
+    if(!profile.sub||!profile.email||profile.email_verified!==true)throw new Error('Google account email is not verified');
+    const email=String(profile.email).trim().toLowerCase();
+    let accountEmail=email,user=users[email];
+    const linked=Object.entries(users).find(([,candidate])=>candidate.googleId===profile.sub);
+    if(linked){accountEmail=linked[0];user=linked[1]}
+    if(user?.googleId&&user.googleId!==profile.sub)return oauthError(res,'google_failed');
+    if(!user){
+      let base=String(profile.name||email.split('@')[0]).replace(/[^\p{L}\p{N} _-]/gu,'').trim().slice(0,16);
+      if(base.length<3)base='Google'+crypto.randomBytes(2).toString('hex');
+      let name=base,index=1;
+      while(byName(name)){const suffix=String(index++);name=base.slice(0,16-suffix.length)+suffix}
+      user={name,friends:[],googleId:profile.sub};
+      users[email]=user;save();
+    }else if(!user.googleId){user.googleId=profile.sub;save()}
+    const code=crypto.randomBytes(24).toString('hex');
+    googleCodes.set(code,{email:accountEmail,expiresAt:Date.now()+60000});
+    res.writeHead(302,{Location:'/?google_code='+encodeURIComponent(code),
+      'Set-Cookie':oauthCookie+'=; Path=/auth/google/callback; HttpOnly; Secure; SameSite=Lax; Max-Age=0',
+      'Cache-Control':'no-store'}).end();
+  }catch(e){
+    console.error('Google sign-in failed:',e.message);
+    oauthError(res,'google_failed');
+  }
+}
+const server=http.createServer(async(q,r)=>{
+  const url=new URL(q.url,'http://localhost');
+  if(q.method==='GET'&&url.pathname==='/auth/google'){
+    if(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET)return oauthError(r,'google_not_configured');
+    const state=crypto.randomBytes(24).toString('hex');
+    oauthStates.set(state,Date.now()+600000);
+    const auth=new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    auth.search=new URLSearchParams({client_id:process.env.GOOGLE_CLIENT_ID,redirect_uri:googleCallbackUrl(),
+      response_type:'code',scope:'openid email profile',state,prompt:'select_account'}).toString();
+    r.writeHead(302,{Location:auth.toString(),
+      'Set-Cookie':oauthCookie+'='+encodeURIComponent(state)+'; Path=/auth/google/callback; HttpOnly; Secure; SameSite=Lax; Max-Age=600',
+      'Cache-Control':'no-store'}).end();return;
+  }
+  if(q.method==='GET'&&url.pathname==='/auth/google/callback'){await completeGoogleLogin(q,r,url);return}
+  r.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});fs.createReadStream(__dirname+'/index.html').pipe(r)
+});
 const wss=new WebSocketServer({server,maxPayload:4096});
-const tokens=new Map(),online=new Map(),rooms=new Map(),guestUsers=new Map();
 const send=(w,o)=>w&&w.readyState===1&&w.send(JSON.stringify(o));
 const byName=n=>[...Object.values(users),...guestUsers.values()].find(u=>u.name.toLowerCase()===String(n).trim().toLowerCase());
 const cast=(g,o,skip)=>[...g.players,...g.specs].forEach(w=>w!==skip&&send(w,o));
@@ -35,6 +106,14 @@ wss.on('connection',w=>{
   w.on('message',d=>{let m;try{m=JSON.parse(d)}catch{return}
     if(!m)return;
     const err=msg=>send(w,{t:'err',msg});
+    if(m.t==='googleCode'){
+      const code=String(m.code||''),entry=googleCodes.get(code);googleCodes.delete(code);
+      if(!entry||entry.expiresAt<Date.now())return err('O código do Google expirou. Tente entrar novamente.');
+      const user=users[entry.email];if(!user)return err('Não foi possível encontrar sua conta Google.');
+      const token=crypto.randomBytes(16).toString('hex');tokens.set(token,entry.email);
+      clearIdentity(w);w.email=entry.email;w.name=user.name;w.guest=false;online.set(w.name,w);
+      return send(w,{t:'in',name:w.name,token});
+    }
     if(m.t==='guest'){
       clearIdentity(w);
       const email='guest:'+crypto.randomBytes(8).toString('hex');
@@ -52,6 +131,7 @@ wss.on('connection',w=>{
         if(byName(name))return err('Esse nome já está em uso.');
         make(email,pass,name)}
       else{const u=users[email];if(!u)return err('Conta não encontrada. Toque em Criar conta.');
+        if(!u.salt||!u.hash)return err('Esta conta foi criada com Google. Use Entrar com Google.');
         if(hash(pass,u.salt)!==u.hash)return err('Senha errada.')}
       const token=m.t==='resume'?m.token:crypto.randomBytes(16).toString('hex');tokens.set(token,email);
       clearIdentity(w);w.email=email;w.name=users[email].name;w.guest=false;online.set(w.name,w);

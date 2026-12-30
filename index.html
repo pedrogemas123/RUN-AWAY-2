@@ -46,15 +46,9 @@ button:hover{filter:brightness(1.18)}
 </style>
 </head>
 <body>
-<div id="login" class="screen on">
+<div id="connecting" class="screen on">
   <h1>RUN WAY 2</h1>
-  <p class="subtitle">Lucas te sequestrou. A casa guarda segredos. A saída exige que você escute, observe e sobreviva.</p>
-  <div class="panel">
-    <p class="small">Entre ou crie sua conta usando sua conta Google.</p>
-    <button id="googleLogin" class="primary">ENTRAR COM GOOGLE</button>
-    <br><button id="visitante">ENTRAR COMO VISITANTE</button>
-    <p class="small">Visitante entra sem cadastro e recebe um nome temporário.</p>
-  </div>
+  <p class="subtitle">Conectando ao lobby...</p>
 </div>
 <div id="menu" class="screen">
   <h1>RUN WAY 2</h1><div id="ola"></div>
@@ -80,7 +74,7 @@ button:hover{filter:brightness(1.18)}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
-const show=id=>['login','menu','pause','fim'].forEach(x=>$(x).classList.toggle('on',x===id));
+const show=id=>['connecting','menu','pause','fim'].forEach(x=>$(x).classList.toggle('on',x===id));
 let audioCtx,me='',G=null,renderer,ws;
 function error(m){$('erro').textContent=m;$('erro').style.display='block'}
 $('erro').onclick=()=>$('erro').style.display='none';
@@ -90,14 +84,8 @@ function say(t){if(speechSynthesis){const u=new SpeechSynthesisUtterance(t);u.la
 function message(t,d=4){if(G){G.message=t;G.messageTime=d}}
 try{ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+(location.host||'localhost:3000'))}catch(e){error('Servidor indisponível')}
 const tx=o=>ws&&ws.readyState===1?ws.send(JSON.stringify(o)):error('Sem conexão com o servidor.');
-const query=new URLSearchParams(location.search),googleCode=query.get('google_code'),authError=query.get('auth_error');
-if(googleCode||authError)history.replaceState(null,'',location.pathname);
-const authErrors={google_not_configured:'O login do Google ainda não foi configurado no Render.',google_denied:'O login do Google foi cancelado.',google_failed:'Não foi possível validar sua conta Google. Tente novamente.'};
-if(authError)error(authErrors[authError]||'Falha no login com Google.');
-ws.onopen=()=>{if(googleCode)tx({t:'googleCode',code:googleCode});else if(localStorage.rw2token)tx({t:'resume',token:localStorage.rw2token})};
+ws.onopen=()=>{localStorage.removeItem('rw2token');tx({t:'guest'})};
 ws.onclose=()=>error('Conexão perdida. Recarregue a página.');
-$('googleLogin').onclick=()=>{location.href='/auth/google'};
-$('visitante').onclick=()=>{localStorage.removeItem('rw2token');tx({t:'guest'})};
 $('jogar').onclick=()=>tx({t:'play',difficulty:$('dificuldade').value});
 $('continuar').onclick=()=>tx({t:'play',difficulty:$('dificuldade').value});
 $('espiar').onclick=()=>tx({t:'spec',name:$('alvo').value});
@@ -451,7 +439,7 @@ window.onresize=()=>{if(!G)return;G.camera.aspect=innerWidth/innerHeight;G.camer
 
 ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}
  if(m.t==='in'){me=m.name;if(m.token)localStorage.rw2token=m.token;else localStorage.removeItem('rw2token');$('ola').textContent=(m.guest?'Visitante: ':'Conta: ')+me;show('menu');if(!m.guest)tx({t:'friends'})}
- else if(m.t==='logout')localStorage.removeItem('rw2token');
+ else if(m.t==='logout'){localStorage.removeItem('rw2token');tx({t:'guest'})}
  else if(m.t==='err')error(m.msg);
  else if(m.t==='friends')$('lista').textContent=m.list.map(f=>f.n+': '+(f.play?'jogando':f.on?'online':'offline')).join(' · ')||'Nenhum amigo.';
  else if(m.t==='roster')$('grupo').textContent='Grupo '+m.code+'\n'+m.players.join(', ')+'\nInício: '+m.host;

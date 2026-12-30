@@ -86,14 +86,16 @@ const send=(w,o)=>w&&w.readyState===1&&w.send(JSON.stringify(o));
 const byName=n=>[...Object.values(users),...guestUsers.values()].find(u=>u.name.toLowerCase()===String(n).trim().toLowerCase());
 const cast=(g,o,skip)=>[...g.players,...g.specs].forEach(w=>w!==skip&&send(w,o));
 const roster=g=>cast(g,{t:'roster',code:g.code,host:g.players[0].name,players:g.players.map(w=>w.name)});
-const info=g=>({t:'start',seed:g.seed,players:g.players.map(w=>w.name),picked:g.picked,doors:g.doors});
+const info=g=>({t:'start',seed:g.seed,players:g.players.map(w=>w.name),picked:g.picked,doors:g.doors,
+  states:Object.values(g.states),lucas:g.lucas,difficulty:g.difficulty});
 function leave(w){const g=w.room;if(!g)return;w.room=null;
   const played=g.players.includes(w);
+  if(played)delete g.states[w.name];
   g.players=g.players.filter(x=>x!==w);g.specs=g.specs.filter(x=>x!==w);
   if(!g.players.length){g.specs.forEach(s=>{send(s,{t:'end',text:'A partida acabou.'});s.room=null});rooms.delete(g.code)}
-  else if(played){cast(g,{t:'gone',name:w.name});roster(g)}}
+  else if(played){cast(g,{t:'gone',name:w.name});cast(g,{t:'host',name:g.players[0].name});roster(g)}}
 function newRoom(w){leave(w);const code=crypto.randomBytes(2).toString('hex').toUpperCase();
-  const g={code,players:[w],specs:[],seed:0,picked:[],doors:{}};rooms.set(code,g);w.room=g;return g}
+  const g={code,players:[w],specs:[],seed:0,picked:[],doors:{},states:{},lucas:null,difficulty:'normal'};rooms.set(code,g);w.room=g;return g}
 function clearIdentity(w){
   leave(w);
   if(w.name&&online.get(w.name)===w)online.delete(w.name);
@@ -151,14 +153,38 @@ wss.on('connection',w=>{
         roster(r);break}
       case 'play':{const r=g&&g.players.includes(w)?g:newRoom(w);
         if(r.players[0]!==w)return err('Só quem criou o grupo começa a partida.');
-        Object.assign(r,{seed:1+Math.floor(Math.random()*1e9),picked:[],doors:{}});cast(r,info(r));break}
+        const difficulty=['easy','normal','hard','nightmare'].includes(m.difficulty)?m.difficulty:'normal';
+        Object.assign(r,{seed:1+Math.floor(Math.random()*1e9),picked:[],doors:{},states:{},lucas:null,difficulty});cast(r,info(r));break}
       case 'spec':{const alvo=online.get(byName(m.name)?.name),r=alvo?.room;
         if(!r||!r.seed||alvo===w)return err('Essa pessoa não está jogando agora.');
         leave(w);r.specs.push(w);w.room=r;send(w,info(r));break}
       case 'leave':leave(w);break;
-      case 's':case 'lucas':case 'pick':case 'door':case 'end':
+      case 's':{
         if(!g||!g.seed||!g.players.includes(w))return;
-        if(m.t==='lucas'&&g.players[0]!==w)return;
+        const now=Date.now(),x=Number(m.x),z=Number(m.z),yaw=Number(m.yaw);
+        if(now-(w.lastStateAt||0)<80||!Number.isFinite(x)||!Number.isFinite(z)||!Number.isFinite(yaw)||x<1.3||x>40.7||z<1.3||z>22.7)return;
+        w.lastStateAt=now;
+        const noise=Number(m.noise),state={t:'s',name:w.name,x,z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),
+          hidden:m.hidden===true,crouched:m.crouched===true,noise:Number.isFinite(noise)?Math.max(0,Math.min(5,noise)):0,
+          flashlight:m.flashlight===true};
+        g.states[w.name]=state;cast(g,state,w);break;
+      }
+      case 'lucas':{
+        if(!g||!g.seed||g.players[0]!==w)return;
+        const x=Number(m.x),z=Number(m.z),yaw=Number(m.yaw);
+        if(!Number.isFinite(x)||!Number.isFinite(z)||!Number.isFinite(yaw)||x<1||x>41||z<1||z>23)return;
+        const state=['Patrulhando','Descansando','Investigando som','Investigando esconderijos','Procurando','Perseguindo'].includes(m.state)?m.state:'Patrulhando';
+        g.lucas={x,z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),state};
+        cast(g,{t:'lucas',...g.lucas},w);break;
+      }
+      case 'caught':{
+        if(!g||!g.seed||g.players[0]!==w)return;
+        const target=g.players.find(player=>player!==w&&player.name===m.name);
+        if(target)send(target,{t:'caught',name:target.name});
+        break;
+      }
+      case 'pick':case 'door':case 'end':
+        if(!g||!g.seed||!g.players.includes(w))return;
         if(m.t==='pick')g.picked.push(m.id);
         if(m.t==='door')g.doors[m.k]=m.open;
         if(m.t==='end')g.seed=0;

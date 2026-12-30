@@ -461,3 +461,6 @@ ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}
  else if(m.t==='door'&&G){const d=G.doors[m.k];if(d){d.userData.open=m.open;d.rotation.y=d.userData.baseRot+(m.open?Math.PI*.48:0)}}
  else if(m.t==='end'&&G)finish(m.text);
 };
+</script>
+</body>
+</html>

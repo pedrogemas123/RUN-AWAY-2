@@ -214,13 +214,30 @@ function updateRemotePlayers(dt){
   model.rotation.y=state.yaw;model.visible=!state.hidden&&!state.dead;
  }
 }
+function setSecretPassage(open){
+ if(!G||!G.secretShelf)return;G.secret=!!open;G.secretShelf.position.x=G.secret?13.5:10.5;
+ const cells=new Set();
+ for(let x=9.5;x<12.5;x+=.5)for(let z=10;z<=11;z+=.5)cells.add(key(x,z));
+ for(const cell of cells){
+  if(G.secret){if(colliders.get(cell)===G.secretShelf)colliders.delete(cell)}
+  else colliders.set(cell,G.secretShelf);
+ }
+}
+function applyCarFixed(){
+ if(!G)return;G.carFixed=true;G.inventory.set('exitPass',{name:'Acesso pela garagem'});
+ const gate=G.doors.garageGate;if(gate)gate.userData.locked=false;
+ if(G.carPaint)G.carPaint.emissive.setHex(0x130700);
+ updateInventory();
+}
 
 function startGame(m){
  if(!window.THREE)return error('Biblioteca 3D não carregou.');
  const playerNames=Array.isArray(m.players)?m.players:[],playerIndex=Math.max(0,playerNames.indexOf(me)),spawn=spawnPositions[playerIndex%spawnPositions.length];
  const playerStates=Array.isArray(m.states)?m.states:[];
- if(!renderer){renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.shadowMap.enabled=true;renderer.domElement.style.position='fixed';renderer.domElement.style.inset='0';document.body.prepend(renderer.domElement);renderer.domElement.onclick=()=>renderer.domElement.requestPointerLock()}
- renderer.setSize(innerWidth,innerHeight);renderer.domElement.style.display='block';
+ colliders.clear();
+ if(!renderer){renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.shadowMap.enabled=true;renderer.domElement.onclick=()=>renderer.domElement.requestPointerLock()}
+ document.body.prepend(renderer.domElement);renderer.domElement.style.position='fixed';renderer.domElement.style.inset='0';renderer.domElement.style.width='100%';renderer.domElement.style.height='100%';
+ $('cameraView').classList.remove('on');renderer.setSize(innerWidth,innerHeight);renderer.domElement.style.display='block';
  show('');
  G={scene:new THREE.Scene(),camera:new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.05,75),yaw:Math.PI,pitch:0,spawn,
   x:spawn[0],z:spawn[1],y:1.7,velocity:new THREE.Vector3(),keys:{},hidden:false,crouched:false,flashlight:true,bat:100,
@@ -228,7 +245,8 @@ function startGame(m){
   items:[],picked:new Set(m.picked||[]),difficulty:m.difficulty||$('dificuldade').value,message:'',messageTime:0,
   lucas:{x:15,z:4,yaw:0,state:'Patrulhando',target:null,lastSeen:null,search:0,rest:0,doors:null},host:playerNames[0]===me,
   doorsOpen:{},gameTime:0,noise:0,uiCode:'',cameraMode:false,keypadMode:false,secret:false,power:true,
-  players:{},playerModels:{},lastStateSync:0,lastLucasSync:0,catchCooldown:{},dead:false,deadStateSent:false,followName:null,firstFrame:true};
+  players:{},playerModels:{},lastStateSync:0,lastLucasSync:0,catchCooldown:{},dead:false,deadStateSent:false,followName:null,
+  carFixed:m.carFixed===true,firstFrame:true};
  G.scene.fog=new THREE.FogExp2(0x09090b,.027);G.scene.add(new THREE.AmbientLight(0x706a78,.32));
  G.camera.rotation.order='YXZ';G.scene.add(G.camera);
 
@@ -244,9 +262,11 @@ function startGame(m){
  const wallMat=texture('#665e50','#2a2924',true);
  lineWall(1,1,41,1,wallMat);lineWall(41,1,41,23,wallMat);lineWall(41,23,1,23,wallMat);lineWall(1,23,1,1,wallMat);
  // room structure: public corridors + rooms
- [[7,2,7,7],[17,2,17,7],[29,2,29,7],[1,11,30,11],[8,15,8,23],[18,15,18,23],[26,15,26,23],[33,15,33,23]].forEach((w,i)=>{
+ [[7,2,7,7],[17,2,17,7],[29,2,29,7],[8,15,8,23],[18,15,18,23],[26,15,26,23],[33,15,33,23]].forEach((w,i)=>{
    const [x,z,x2,z2]=w;if(i<4){lineWall(x,z,x2,z2,wallMat)}else{lineWall(x,z,x2,z2,wallMat)}
  });
+ lineWall(1,11,9,11,wallMat);lineWall(13,11,30,11,wallMat);
+ lineWall(9,11,9,15,wallMat);lineWall(13,11,13,15,wallMat);
  // recognizable zones
  ROOMS.forEach((r,i)=>{
    const sign=document.createElement('canvas');sign.width=256;sign.height=32;const c=sign.getContext('2d');c.fillStyle='#1b1715';c.fillRect(0,0,256,32);c.fillStyle='#c8b899';c.font='18px monospace';c.fillText(r[0].toUpperCase(),8,22);const label=new THREE.Mesh(new THREE.PlaneGeometry(2.5,.32),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(sign),transparent:true}));
@@ -263,7 +283,7 @@ function startGame(m){
  for(const x of[-.82,.82])for(const z of[-.28,.28])sofaPart(.1,.38,.1,x,.2,z,matMetal);
  sofa.position.set(4,0,4);G.scene.add(sofa);colliders.set(key(4,4),sofa);
  addFurniture(12,4,3,1,.8);addFurniture(21,4,2,1,.8);addFurniture(32,9,2,1,.8);
- addFurniture(12,10,2,.8,.55);addFurniture(3,16,2,.8,.55);addFurniture(21,18,3,.9,.55);addFurniture(28,18,2,.8,.55);
+ addFurniture(15,9.5,2,.8,.55);addFurniture(3,16,2,.8,.55);addFurniture(21,18,3,.9,.55);addFurniture(28,18,2,.8,.55);
  // beds
  [[32,8],[37,9],[37,16]].forEach(([x,z])=>{makeProp(1.8,.45,3,matWood,x,.45,z,'Cama');makeProp(1.7,.35,2.8,new THREE.MeshStandardMaterial({color:0x6a6260,roughness:1}),x,.78,z,'Colchão')});
  // wardrobes / hiding spots
@@ -271,9 +291,12 @@ function startGame(m){
  // garage
  const carPaint=new THREE.MeshStandardMaterial({color:0x49302a,roughness:.84,metalness:.25});
  const glass=new THREE.MeshStandardMaterial({color:0x172125,roughness:.3,metalness:.35});
- makeBox(4.7,.62,1.85,carPaint,14,.62,19,'Carroceria enferrujada');
+ G.carPaint=carPaint;
+ const carBody=makeBox(4.7,.62,1.85,carPaint,14,.62,19,'Carroceria enferrujada');carBody.userData.prop=true;carBody.userData.car=true;G.car=carBody;
+ for(let x=12;x<=16;x++)for(let z=18;z<=20;z++)colliders.set(key(x,z),carBody);
  makeBox(2.35,.76,1.6,carPaint,13.4,1.27,19,'Cabine do carro');
  makeBox(1.82,.48,1.42,glass,13.4,1.32,19,'Vidros escuros');
+ G.carInteraction=makeBox(.12,.28,.18,matMetal,16.42,.88,19,'Trava do capô');G.carInteraction.userData.prop=true;G.carInteraction.userData.car=true;
  for(const x of[12.55,15.45])for(const z of[18.05,19.95]){
   const wheel=new THREE.Mesh(new THREE.CylinderGeometry(.35,.35,.18,14),new THREE.MeshStandardMaterial({color:0x171616,roughness:1}));
   wheel.rotation.x=Math.PI/2;wheel.position.set(x,.36,z);G.scene.add(wheel);
@@ -285,7 +308,8 @@ function startGame(m){
  for(let i=0;i<5;i++){makeBox(.18,2.6,5,matWood,35+i*1.2,1.3,21,'Viga');}
  makeDoor(20.5,17.5,0,true,'garageGate');makeDoor(20.5,1,0,true,'frontDoor');makeDoor(24.5,11,Math.PI/2,false,'cameraDoor');
  // secret bookshelf
- G.secretShelf=makeProp(3,2.2,.45,matWood,10.5,1.1,10.5,'Estante secreta');G.secretShelf.userData.secret=true;G.secretShelf.userData.solid=true;
+ G.secretShelf=makeProp(2.4,2.2,.45,matWood,10.5,1.1,10.5,'Estante secreta');G.secretShelf.userData.secret=true;G.secretShelf.userData.solid=true;
+ setSecretPassage(m.secret===true);
  // keypad in exit area
  G.keypad=makeProp(.5,.7,.12,matMetal,40.2,1.2,17,'Painel de acesso');
  // items
@@ -311,13 +335,13 @@ function startGame(m){
  // camera rig for CCTV
  G.cameraNames=['Entrada','Sala de estar','Cozinha','Corredor principal','Garagem','Porão','Sótão','Escadaria','Jardim','Corredor dos quartos'];
  G.cctv=new THREE.PerspectiveCamera(55,1,.05,50);
- G.cameraPositions=[[20.5,2.5,15],[5,2.5,4],[21,2.5,4],[17,2.5,10],[14,2.5,19],[29,1.5,19],[36,2.5,21],[29,2.5,12],[1,2.5,12],[36,2.5,9]];
+ G.cameraPositions=[[20.5,2.5,15],[6.2,2.2,6],[21,2.5,4],[17,2.5,10],[10.5,2.5,14.5],[29,1.5,19],[34.5,2.3,18],[29,2.5,12],[1.6,2.5,12],[36,2.5,9]];
  G.cameraIndex=0;
- G.cctvTarget=new THREE.WebGLRenderTarget(760,430,{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,format:THREE.RGBFormat});
- G.cctvCanvas=$('cameraCanvas');G.cctvCanvas.width=760;G.cctvCanvas.height=430;
+ G.cctvTarget=new THREE.WebGLRenderTarget(760,430,{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter});
  G.cameraTexture=new THREE.MeshBasicMaterial({map:G.cctvTarget.texture});
  G.monitor=makeBox(2,.8,.12,G.cameraTexture,24,1.6,12,'Monitor');
  G.lastCameraRender=0;
+ G.cameraTargets=[[20.5,1,19],[4,1,4],[21,1,7],[22,1,10],[14,1,19],[31,1,21],[37.5,1,21],[31,1,12],[4,1,12],[34,1,9]];
  G.camera.position.set(G.x,G.y,G.z);
  G.playerCamera=G.camera;
  playerNames.forEach((name,index)=>{
@@ -332,6 +356,7 @@ function startGame(m){
   Object.assign(G.lucas,m.lucas);G.lucas.group.position.set(m.lucas.x,0,m.lucas.z);
  }
  for(const [id,open] of Object.entries(m.doors||{})){const door=G.doors[id];if(door){door.userData.open=!!open;door.userData.locked=door.userData.locked&&!open;door.rotation.y=door.userData.baseRot+(open?Math.PI*.48:0)}}
+ if(G.carFixed)applyCarFixed();
  $('black').classList.add('on');setTimeout(()=>{$('black').classList.remove('on');message('Você acordou na casa de Lucas. Encontre ferramentas e descubra uma rota de fuga.',7)},900);
  renderer.setAnimationLoop(loop);updateInventory();
 }
@@ -352,7 +377,7 @@ function giveItem(id){
  const d=itemDefs.find(x=>x.id===id);if(!d||G.inventory.has(id))return;
  G.inventory.set(id,{name:d.name});G.selected=id;updateInventory();
  sound(520,.25,.12,'triangle');
- message(id==='document'?'Diário de Lucas: “O painel da garagem ainda usa o ano de 1947.”':'Pegou: '+d.name,6);
+ message(id==='document'?'Diário: “1947 abre o painel. A dobradiça da estante da biblioteca esconde a passagem.”':'Pegou: '+d.name,6);
  tx({t:'pick',id});
 }
 function dropSelected(){
@@ -388,6 +413,12 @@ function interact(){
  const o=nearestInteract();
  if(!o){message('Nada ao alcance.',1);return}
  if(o.userData.item){o.visible=false;giveItem(o.userData.item.id);return}
+ if(o.userData.car){
+  if(G.carFixed){message('O carro está pronto. Abra o portão da garagem para escapar.',5);return}
+  const required=['screwdriver','gear','fuse'],missing=required.filter(id=>!G.inventory.has(id)).map(id=>itemDefs.find(item=>item.id===id).name);
+  if(missing.length){message('Para consertar o carro, falta: '+missing.join(', ')+'.',5);sound(120,.2,.08,'square');return}
+  applyCarFixed();tx({t:'car',fixed:true});message('Motor consertado. O portão da garagem está destrancado!',6);sound(660,.45,.12,'triangle');return;
+ }
  if(o.userData.door){
   const d=o.userData;
   if(d.locked&&d.id==='frontDoor'&&G.inventory.has('key')){d.locked=false;message('A chave girou na fechadura da entrada.',3)}
@@ -399,8 +430,10 @@ function interact(){
  }
  if(o.userData.hiding){G.hidden=true;G.camera.position.y=.65;message('Escondido. E para sair. Lucas pode verificar este armário.',4);sound(90,.18,.08,'square');return}
  if(o.userData.secret){
-  G.secret=!G.secret;o.position.z+=G.secret?1.1:-1.1;
-  G.secretDoorOpen=true;message(G.secret?'A estante moveu-se. Há uma passagem atrás dela.':'A estante voltou ao lugar.',4);sound(75,.9,.22,'sawtooth');return;
+  if(!G.inventory.has('document')){message('A estante parece esconder um mecanismo. Procure uma pista na biblioteca.',4);return}
+  const open=!G.secret;
+  if(!open&&G.x>=9&&G.x<=13&&G.z>=11&&G.z<=15){message('Saia da passagem antes de fechar a estante.',3);return}
+  setSecretPassage(open);message(open?'A estante desliza. Uma passagem escura se abre.':'A estante voltou ao lugar.',4);sound(75,.9,.22,'sawtooth');tx({t:'secret',open});return;
  }
  if(o.name==='Painel de acesso'){G.keypadMode=true;$('keypad').classList.add('on');document.exitPointerLock();return}
  if(o.name==='Monitor'||o===G.monitor){openCamera();return}
@@ -526,9 +559,8 @@ function keypadPress(n){
  if(n==='OK'){
   if(G.uiCode==='1947'&&G.inventory.has('document')){
    G.inventory.set('exitPass',{name:'Acesso à saída'});updateInventory();
-   const gate=G.doors.garageGate;if(gate){gate.userData.locked=false}
    const front=G.doors.frontDoor;if(front){front.userData.locked=false}
-   message('Painel desbloqueado. O portão e a entrada agora estão liberados.',7);sound(660,.5,.12,'sine');
+   message('Painel desbloqueado. A entrada principal agora está liberada.',7);sound(660,.5,.12,'sine');
   }else{G.uiCode='';$('code').textContent='ERR';message(G.inventory.has('document')?'Código incorreto.':'Encontre o diário para descobrir o código.',4);sound(90,.5,.12,'square')}
   return;
  }
@@ -568,19 +600,22 @@ function loop(now){
  updateSpectatorCamera();
  if(G.messageTime>0){G.messageTime-=dt;$('message').textContent=G.message}else{$('message').textContent=''}
  if(G.cameraMode){
-  const pos=G.cameraPositions[G.cameraIndex];G.cctv.position.set(pos[0],pos[1],pos[2]);
-  const look=G.cameraIndex===0?new THREE.Vector3(20.5,1,19):G.cameraIndex===4?new THREE.Vector3(14,1,19):G.cameraIndex===5?new THREE.Vector3(29,1,19):G.cameraIndex===6?new THREE.Vector3(36,1,21):G.cameraIndex===8?new THREE.Vector3(1,1,12):new THREE.Vector3(G.lucas.x,1,G.lucas.z);
-  G.cctv.lookAt(look);$('cameraLabel').textContent=(G.cameraIndex+1)+' / '+G.cameraNames[G.cameraIndex];
+  $('cameraLabel').textContent=(G.cameraIndex+1)+' / '+G.cameraNames[G.cameraIndex];
+ }
+ const cameraPos=G.cameraPositions[G.cameraIndex],cameraTarget=G.cameraTargets[G.cameraIndex];
+ G.cctv.position.set(cameraPos[0],cameraPos[1],cameraPos[2]);G.cctv.lookAt(cameraTarget[0],cameraTarget[1],cameraTarget[2]);
+ if(G.gameTime-G.lastCameraRender>=.15){
+  G.lastCameraRender=G.gameTime;const monitorVisible=G.monitor.visible;G.monitor.visible=false;G.cctv.aspect=760/430;G.cctv.updateProjectionMatrix();
+  renderer.setRenderTarget(G.cctvTarget);renderer.render(G.scene,G.cctv);renderer.setRenderTarget(null);G.monitor.visible=monitorVisible;
  }
  G.flash.intensity=G.flashlight&&G.bat>0?2.7:0;
- G.camera.position&&G.camera.updateProjectionMatrix();
+ if(G.cameraMode){G.cctv.aspect=renderer.domElement.clientWidth/renderer.domElement.clientHeight;G.cctv.updateProjectionMatrix()}
  G.lights?.forEach((l,i)=>{if(G.gameTime%7<.04&&i%7===0)l.intensity=.12;else if(l.intensity<.55)l.intensity=.55});
  // interaction and escape state
  const o=nearestInteract();$('prompt').style.display=o&&!G.cameraMode&&!G.hidden?'block':'none';
- if(o){$('prompt').textContent=o.userData.item?'E pegar '+o.userData.item.name:o.userData.door?(o.userData.open?'E fechar':'E abrir'):o.userData.hiding?'E entrar no esconderijo':o.userData.secret?'E mover estante':o.name==='Monitor'||o===G.monitor?'E observar câmeras':o.name==='Painel de acesso'?'E digitar código':'E interagir'}
+ if(o){$('prompt').textContent=o.userData.item?'E pegar '+o.userData.item.name:o.userData.car?(G.carFixed?'E verificar carro':'E consertar carro'):o.userData.door?(o.userData.open?'E fechar':'E abrir'):o.userData.hiding?'E entrar no esconderijo':o.userData.secret?'E mover estante':o.name==='Monitor'||o===G.monitor?'E observar câmeras':o.name==='Painel de acesso'?'E digitar código':'E interagir'}
  if(!G.spectator&&!G.hidden){
   if(Math.hypot(G.x-G.doors.frontDoor?.position.x,G.z-G.doors.frontDoor?.position.z)<1&&G.inventory.has('key')&&G.inventory.has('exitPass')){finish('Você encontrou a saída e escapou da casa de Lucas.');return}
-  if(!G.inventory.has('exitPass')&&Math.hypot(G.x-20.5,G.z-17.5)<1&&G.inventory.has('screwdriver')&&G.inventory.has('gear')&&G.inventory.has('fuse')){G.inventory.set('exitPass',{name:'Acesso à saída'});updateInventory();const gate=G.doors.garageGate;gate.userData.locked=false;message('As peças encaixaram. O portão da garagem está destrancado.',6)}
  }
  const room=roomName(G.x,G.z);
  $('hud').textContent='RUN WAY 2  |  '+room+'\nVidas: '+'♥'.repeat(G.lives)+'  Bateria: '+Math.ceil(G.bat)+'%  Estado: '+G.lucas.state+'\nF lanterna · Ctrl/C agacha · I inventário · E interage · Esc pausa'+(G.spectator?'\nEspectando: '+(G.followName||'ninguém')+' · Tab alterna':'');
@@ -622,6 +657,8 @@ ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}
   G.lives--;G.protected=4;G.hidden=false;G.x=G.spawn[0];G.z=G.spawn[1];G.camera.position.set(G.x,G.crouched?.85:1.7,G.z);
   message('Lucas te pegou. Vida restante: '+G.lives,5);say('Te peguei');if(G.lives<=0)handlePlayerDeath();
  }
+ else if(m.t==='secret'&&G){setSecretPassage(m.open===true);message(m.open?'A passagem secreta foi aberta.':'A estante secreta foi fechada.',3)}
+ else if(m.t==='car'&&G){applyCarFixed();message('A equipe consertou o carro. A saída da garagem está liberada.',4)}
  else if(m.t==='pick'&&G){G.picked.add(m.id);for(const o of G.items){if(o.userData.item?.id===m.id)o.visible=false}}
  else if(m.t==='door'&&G){const d=G.doors[m.k];if(d){d.userData.open=m.open;d.rotation.y=d.userData.baseRot+(m.open?Math.PI*.48:0)}}
  else if(m.t==='end'&&G)finish(m.text);

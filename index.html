@@ -71,11 +71,21 @@ button:hover{filter:brightness(1.18)}
 <div id="keypad"><div id="code">----</div><div id="keypadGrid"></div><button id="keypadClose">Fechar</button></div>
 <div id="black"><h1>RUN WAY 2</h1></div><div id="erro"></div>
 
+<script>
+window.addEventListener('error',event=>{
+ const panel=document.getElementById('erro');
+ if(panel){panel.textContent='Falha ao iniciar o jogo: '+(event.message||'erro de JavaScript');panel.style.display='block'}
+});
+window.addEventListener('unhandledrejection',event=>{
+ const panel=document.getElementById('erro');
+ if(panel){panel.textContent='Falha de conexão: '+String(event.reason||'erro inesperado');panel.style.display='block'}
+});
+</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const show=id=>['connecting','menu','pause','fim'].forEach(x=>$(x).classList.toggle('on',x===id));
-let audioCtx,me='',G=null,renderer,ws;
+let audioCtx,me='',G=null,renderer,ws,lobbyJoined=false;
 function error(m){$('erro').textContent=m;$('erro').style.display='block'}
 $('erro').onclick=()=>$('erro').style.display='none';
 window.onerror=(m,s,l)=>error('Erro no jogo: '+m+' (linha '+l+')');
@@ -84,7 +94,8 @@ function say(t){if(speechSynthesis){const u=new SpeechSynthesisUtterance(t);u.la
 function message(t,d=4){if(G){G.message=t;G.messageTime=d}}
 try{ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+(location.host||'localhost:3000'))}catch(e){error('Servidor indisponível')}
 const tx=o=>ws&&ws.readyState===1?ws.send(JSON.stringify(o)):error('Sem conexão com o servidor.');
-ws.onopen=()=>{localStorage.removeItem('rw2token');tx({t:'guest'})};
+ws.onopen=()=>{localStorage.removeItem('rw2token');tx({t:'guest'});setTimeout(()=>{if(!lobbyJoined)error('O servidor conectou, mas não respondeu ao pedido de entrada. Atualize a página.')},8000)};
+ws.onerror=()=>error('Não foi possível conectar ao servidor do jogo.');
 ws.onclose=()=>error('Conexão perdida. Recarregue a página.');
 $('jogar').onclick=()=>tx({t:'play',difficulty:$('dificuldade').value});
 $('continuar').onclick=()=>tx({t:'play',difficulty:$('dificuldade').value});
@@ -438,7 +449,7 @@ window.onmousemove=e=>{if(!G||G.cameraMode||G.keypadMode||document.pointerLockEl
 window.onresize=()=>{if(!G)return;G.camera.aspect=innerWidth/innerHeight;G.camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)};
 
 ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}
- if(m.t==='in'){me=m.name;if(m.token)localStorage.rw2token=m.token;else localStorage.removeItem('rw2token');$('ola').textContent=(m.guest?'Visitante: ':'Conta: ')+me;show('menu');if(!m.guest)tx({t:'friends'})}
+ if(m.t==='in'){lobbyJoined=true;me=m.name;if(m.token)localStorage.rw2token=m.token;else localStorage.removeItem('rw2token');$('ola').textContent=(m.guest?'Visitante: ':'Conta: ')+me;show('menu');if(!m.guest)tx({t:'friends'})}
  else if(m.t==='logout'){localStorage.removeItem('rw2token');tx({t:'guest'})}
  else if(m.t==='err')error(m.msg);
  else if(m.t==='friends')$('lista').textContent=m.list.map(f=>f.n+': '+(f.play?'jogando':f.on?'online':'offline')).join(' · ')||'Nenhum amigo.';

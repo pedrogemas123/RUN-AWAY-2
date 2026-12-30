@@ -1,4 +1,4 @@
-const http=require('http'),fs=require('fs'),crypto=require('crypto'),{WebSocketServer}=require('ws');
+const http=require('http'),fs=require('fs'),crypto=require('crypto'),vm=require('vm'),{WebSocketServer}=require('ws');
 const DB=__dirname+'/users.json';
 let users={};try{users=JSON.parse(fs.readFileSync(DB))}catch{}
 const save=()=>fs.writeFile(DB,JSON.stringify(users),()=>{});
@@ -67,6 +67,12 @@ async function completeGoogleLogin(req,res,url){
 }
 const server=http.createServer(async(q,r)=>{
   const url=new URL(q.url,'http://localhost');
+  if(q.method==='GET'&&url.pathname==='/__debug/check-js'){
+    const html=fs.readFileSync(__dirname+'/index.html','utf8');
+    const scripts=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)].map(x=>x[1]).filter(x=>x.trim());
+    const results=scripts.map((source,index)=>{try{new vm.Script(source,{filename:'index.html script '+(index+1)});return 'Script '+(index+1)+': sintaxe OK'}catch(e){return 'Script '+(index+1)+': '+e.message}});
+    r.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}).end(results.join('\n'));return;
+  }
   if(q.method==='GET'&&url.pathname==='/auth/google'){
     if(!process.env.GOOGLE_CLIENT_ID||!process.env.GOOGLE_CLIENT_SECRET)return oauthError(r,'google_not_configured');
     const state=crypto.randomBytes(24).toString('hex');

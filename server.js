@@ -73,4 +73,4 @@ wss.on('connection',w=>{
   w.on('close',()=>{leave(w);if(online.get(w.name)===w)online.delete(w.name)});
 });
 setInterval(()=>wss.clients.forEach(c=>c.ping()),30000);
-server.listen(process.env.PORT||3000,()=>console.log('Run Away no ar'));
+server.listen(process.env.PORT||3000,()=>console.log('RUN WAY 2 no ar'));

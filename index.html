@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Run Away</title>
+<link href="https://fonts.googleapis.com/css2?family=Special+Elite&display=swap" rel="stylesheet">
+<style>
+body{margin:0;overflow:hidden;background:#0d0a10;color:#e4dccb;font-family:'Special Elite',monospace}
+canvas{display:block}
+.tela{position:fixed;inset:0;display:none;overflow:auto;padding:20px 20px 60px;text-align:center;background:radial-gradient(circle at 50% 0,#3a1218,#0d0a10 65%)}
+.on{display:block}
+h1{font-size:clamp(40px,11vw,88px);color:#c4222d;margin:16px}
+input,button{font:inherit;padding:11px;margin:4px;background:#1a141d;color:inherit;border:1px solid #6d2b31;border-radius:3px}
+button{cursor:pointer}
+#jogar{font-size:32px;width:min(360px,90%);background:#a3161f}
+section{max-width:440px;margin:18px auto;white-space:pre-line}
+#hud,#msg,#erro{position:fixed;left:0;right:0;text-align:center;pointer-events:none;white-space:pre-line;text-shadow:0 0 5px #000}
+#hud{top:8px}
+#msg{bottom:70px;font-size:20px;padding:0 20px}
+#erro{bottom:0;background:#c0121c;color:#fff;padding:10px;display:none;pointer-events:auto;z-index:9}
+#bus{position:fixed;top:96px;left:50%;margin-left:-20px;width:40px;font-size:40px;text-align:center;color:#ffb070;display:none}
+#arm{position:fixed;inset:0;display:none;pointer-events:none;background:repeating-linear-gradient(#000 0 46px,#0000 46px 52px)}
+</style>
+<body>
+<div id="arm"></div><div id="hud"></div><div id="bus">▲</div><div id="msg"></div>
+<div id="login" class="tela on"><h1>RUN AWAY</h1>
+<section><input id="email" type="email" placeholder="Email"><input id="senha" type="password" placeholder="Senha"><input id="nome" placeholder="Nome (para criar conta)"><br>
+<button id="entrar">Entrar</button><button id="criar">Criar conta</button></section></div>
+<div id="menu" class="tela"><h1>RUN AWAY</h1><div id="ola"></div>
+<button id="jogar">JOGAR</button>
+<section><input id="alvo" placeholder="Nome do jogador"><button id="espiar">Espectar</button></section>
+<section><input id="amigo" placeholder="Nome do amigo"><button id="add">Adicionar amigo</button><button id="atualizar">Atualizar</button><div id="lista"></div></section>
+<section><button id="grupoNovo">Criar grupo</button><br><input id="cod" placeholder="Código" size="7"><button id="grupoEntrar">Entrar no grupo</button><div id="grupo"></div></section>
+<button id="sair">Sair da conta</button></div>
+<div id="fim" class="tela"><h1>FIM</h1><section id="fimTxt"></section><button id="voltar">Voltar ao menu</button></div>
+<div id="erro"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const erro=m=>{$('erro').textContent=m+' (toque para fechar)';$('erro').style.display='block'};
+onerror=(m,s,l)=>erro('Erro no jogo: '+m+', linha '+l);
+$('erro').onclick=()=>$('erro').style.display='none';
+const tela=id=>['login','menu','fim'].forEach(t=>$(t).classList.toggle('on',t===id));
+if(!window.THREE)erro('O 3D não carregou. Verifique a internet e recarregue.');
+if(location.protocol==='file:')erro('Abra o jogo pelo link do Render, não pelo arquivo.');
+
+let me='',G=null,R,ac;const K={};
+const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+(location.host||'localhost:3000'));
+const tx=o=>ws.readyState===1?ws.send(JSON.stringify(o)):erro('Sem conexão com o servidor. Aguarde e recarregue a página.');
+ws.onopen=()=>{if(localStorage.token)tx({t:'resume',token:localStorage.token})};
+ws.onclose=()=>erro('A conexão com o servidor caiu. Recarregue a página.');
+
+function som(){ac=ac||new AudioContext();ac.resume()}
+function bip(f,d,v){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.setValueAtTime(v,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+d)}
+function fala(t){if(!window.speechSynthesis)return;const u=new SpeechSynthesisUtterance(t);u.lang='pt-BR';u.pitch=.2;u.rate=.85;speechSynthesis.cancel();speechSynthesis.speak(u)}
+function msg(t,s=3){if(G){$('msg').textContent=t;G.msgT=s}}
+
+const auth=t=>{som();tx({t,email:$('email').value,pass:$('senha').value,name:$('nome').value})};
+$('entrar').onclick=()=>auth('login');$('criar').onclick=()=>auth('signup');
+$('jogar').onclick=()=>{som();tx({t:'play'})};
+$('espiar').onclick=()=>{som();tx({t:'spec',name:$('alvo').value})};
+$('add').onclick=()=>tx({t:'addFriend',name:$('amigo').value});
+$('atualizar').onclick=()=>tx({t:'friends'});
+$('grupoNovo').onclick=()=>tx({t:'create'});
+$('grupoEntrar').onclick=()=>{som();tx({t:'join',code:$('cod').value})};
+$('sair').onclick=()=>{localStorage.removeItem('token');location.reload()};
+$('voltar').onclick=()=>{tela('menu');tx({t:'friends'})};
+
+// # parede, D porta, V passagem baixa, A armário, M móvel, E porta da frente, G garagem
+const M=['###################','#A....#.MMM.#....A#','#.....#.....#..M..#','#.....V.....#.....#','###D#####D#####D###','#.................E','#.................#','###D#####D#####D###','#.....#.....#.....#','#.....V.....V.....#','#A.M..#....A#..MM.G','###################'];
+const FALAS=['Eu sei que você está aí.','Volta aqui!','Você não vai sair da minha casa.','Achei você.'];
+const LEMB=['Foto rasgada: Lucas criança, sozinho. No verso: "Ninguém fica comigo".','Bilhete: "Todos que entram aqui tentam ir embora".','Gravação: uma voz sussurra: "Ele escuta quando você corre".','Diário de Lucas: "Se todos quiserem sair, eu tranco as portas".'];
+const cel=(x,z)=>M[Math.floor(z)]?.[Math.floor(x)]||'#';
+const k=(x,z)=>Math.floor(x)+','+Math.floor(z);
+const cantos=(x,z,f)=>[[-.2,-.2],[.2,-.2],[-.2,.2],[.2,.2]].some(([a,b])=>f(x+a,z+b));
+const bate=(x,z,baixo)=>cantos(x,z,(a,b)=>{const c=cel(a,b);return '#AMEG'.includes(c)||c==='D'&&!G.doors[k(a,b)]||c==='V'&&!baixo});
+function ve(ax,az,bx,bz){const n=Math.ceil(Math.hypot(bx-ax,bz-az)*8);for(let i=1;i<n;i++){const x=ax+(bx-ax)*i/n,z=az+(bz-az)*i/n,c=cel(x,z);if('#AV'.includes(c)||c==='D'&&!G.doors[k(x,z)])return false}return true}
+function rota(ax,az,bx,bz){const ini=k(ax,az),alvo=k(bx,bz);if(ini===alvo)return[bx,bz];
+  const de={[ini]:''},q=[ini];
+  for(const a of q){const[x,z]=a.split(',').map(Number);
+    for(const[i,j]of[[1,0],[-1,0],[0,1],[0,-1]]){const b=(x+i)+','+(z+j);
+      if(b in de||!'.D'.includes(cel(x+i,z+j)))continue;de[b]=a;
+      if(b===alvo){let c=b;while(de[c]!==ini)c=de[c];return c.split(',').map(n=>+n+.5)}q.push(b)}}
+  return null}
+
+function comecar(m){
+  if(!window.THREE)return erro('O 3D não carregou.');
+  if(!R){R=new THREE.WebGLRenderer({antialias:true});document.body.prepend(R.domElement);R.domElement.onclick=()=>{som();R.domElement.requestPointerLock()}}
+  R.setSize(innerWidth,innerHeight);R.domElement.style.display='block';
+  let s=m.seed;const rnd=()=>(s=s*16807%2147483647)/2147483647;
+  G={host:m.players[0],spec:!m.players.includes(me),p:{},picked:new Set(m.picked),doors:m.doors,portas:{},itens:[],lampadas:[],
+    x:3.5,z:2.5,yaw:Math.PI,pit:0,lives:3,hid:false,prot:4,t:0,day:1,dia:1,envio:0,bat:0,alvo:0,olhos:false,msgT:0,ouviu:'',L:{x:15.5,z:6,seen:'',espera:0,porta:0},antes:performance.now()};
+  m.players.forEach(n=>G.p[n]={x:3.5,z:2.5,yaw:Math.PI,lives:3,hid:false,n:0});
+  const S=G.S=new THREE.Scene();S.fog=new THREE.FogExp2(0,.16);
+  const cam=G.cam=new THREE.PerspectiveCamera(72,innerWidth/innerHeight,.05,40);cam.rotation.order='YXZ';S.add(cam);
+  const luz=new THREE.SpotLight(0xfff0cc,1.3,10,.6,.5);luz.target.position.set(0,0,-1);cam.add(luz,luz.target);
+  S.add(new THREE.AmbientLight(0x55506a,.35));
+  [[3,2],[9,2],[15,2],[9,6],[3,9],[15,9]].forEach(([x,z])=>{const l=new THREE.PointLight(0xffb070,.6,4.5);l.position.set(x+.5,1.4,z+.5);S.add(l);G.lampadas.push(l)});
+  const tex=(cor,risco,vert,rx=1,ry=1)=>{const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');g.fillStyle=cor;g.fillRect(0,0,128,128);g.fillStyle=risco;
+    for(let i=0;i<128;i+=vert?32:16)vert?g.fillRect(i,0,4,128):g.fillRect(0,i,128,2);
+    for(let i=0;i<2500;i++){g.fillStyle=`rgba(0,0,0,${Math.random()*.35})`;g.fillRect(Math.random()*128,Math.random()*128,2,3)}
+    const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);return new THREE.MeshStandardMaterial({map:t,roughness:.9})};
+  const parede=tex('#756353','#4d3c33',true),chao=tex('#51382a','#1f130c',false,19,12),teto=tex('#3a3436','#2a2628',false,19,12),porta=tex('#6a341a','#2d1508',true),movel=tex('#46302a','#1d100c',false);
+  const caixa=(w,h,d,mat,x,y,z)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);o.position.set(x,y,z);S.add(o);return o};
+  caixa(19,.1,12,chao,9.5,-.05,6);caixa(19,.1,12,teto,9.5,1.65,6);
+  const livres=[];
+  M.forEach((lin,z)=>[...lin].forEach((c,x)=>{const X=x+.5,Z=z+.5;
+    if(c==='#')caixa(1,1.6,1,parede,X,.8,Z);
+    if(c==='D'){const o=G.portas[x+','+z]=caixa(1,1.6,.14,porta,X,.8,Z);o.visible=!G.doors[x+','+z]}
+    if(c==='A')caixa(.9,1.45,.9,movel,X,.72,Z);
+    if(c==='M')caixa(.98,.5,.8,movel,X,.25,Z);
+    if(c==='V')caixa(1,1,1,parede,X,1.1,Z);
+    if(c==='E'||c==='G')caixa(1,1.6,1,new THREE.MeshBasicMaterial({color:c==='E'?0x5c0d12:0x333c44}),X,.8,Z);
+    if(c==='.'&&(z<4||z>7)&&!(x===3&&z===2))livres.push([X,Z])}));
+  [0xffd23a,0x3a8bff,0xf2ead8,0xf2ead8,0xf2ead8,0xf2ead8].forEach((cor,id)=>{const[x,z]=livres.splice(rnd()*livres.length|0,1)[0];
+    G.itens.push({id,x,z,o:caixa(.18,id>1?.24:.06,id>1?.03:.18,new THREE.MeshBasicMaterial({color:cor}),x,.25,z)})});
+  G.boneco=cor=>{const g=new THREE.Group();
+    g.parte=(geo,c,x,y,z,Mat=THREE.MeshStandardMaterial)=>{const o=new THREE.Mesh(geo,new Mat({color:c}));o.position.set(x,y,z);g.add(o);return o};
+    g.parte(new THREE.CylinderGeometry(.17,.25,.75,10),cor,0,.52,0);g.parte(new THREE.SphereGeometry(.16,12,12),0xc59376,0,1.05,0);
+    S.add(g);return g};
+  const l=G.luc=G.boneco(0x3b1518);l.position.set(15.5,0,6);
+  [-.06,.06].forEach(x=>l.parte(new THREE.SphereGeometry(.025,6,6),0xff1a1a,x,1.08,.145,THREE.MeshBasicMaterial));
+  l.parte(new THREE.BoxGeometry(.07,.65,.07),0x6b4a2a,.3,.6,.1).rotation.x=.5;
+  tela('');R.setAnimationLoop(loop);
+  msg(G.spec?'Você está assistindo. Q troca de jogador, F vê pelos olhos.':'Você acorda preso na casa do Lucas. Clique para olhar em volta. Ache a chave e fuja.',7);
+}
+
+function fim(t){if(!G)return;if(G.spec)tx({t:'leave'});R.setAnimationLoop(null);R.domElement.style.display='none';G=null;document.exitPointerLock();
+  $('hud').textContent=$('msg').textContent='';$('bus').style.display=$('arm').style.display='none';$('fimTxt').textContent=t;tela('fim')}
+function acabar(t){tx({t:'end',text:t});fim(t)}
+function voltarLucas(){Object.assign(G.L,{x:15.5,z:6,seen:'',tx:undefined})}
+function abrir(key,aberta){G.doors[key]=aberta;G.portas[key].visible=!aberta;bip(aberta?220:150,.2,.2);tx({t:'door',k:key,open:aberta})}
+
+function usar(){if(G.spec||G.lives<=0)return;
+  if(G.hid){G.hid=false;return}
+  for(const d of[.35,.65,.95]){const x=G.x-Math.sin(G.yaw)*d,z=G.z-Math.cos(G.yaw)*d,c=cel(x,z),key=k(x,z);
+    if(c==='A'){G.hid=true;return msg('Escondido. Aperte E para sair.')}
+    if(c==='D'){const aberta=!G.doors[key];
+      if(!aberta&&[G.L,...Object.values(G.p)].some(p=>cantos(p.x,p.z,(a,b)=>k(a,b)===key)))return msg('Tem alguém na porta.');
+      return abrir(key,aberta)}}}
+
+function pego(){G.lives--;G.prot=4;G.hid=false;G.x=3.5;G.z=2.5;G.L.seen='';bip(90,.9,.6);fala('Te peguei!');
+  if(G.host===me)voltarLucas();
+  msg(G.lives>0?'Lucas te pegou! Vidas: '+G.lives:'Você morreu. Agora assista: Q troca, F vê pelos olhos, WASD voa.',5)}
+
+function ia(dt){const L=G.L;let alvo,perto=G.day>4?9:6;
+  for(const[n,p]of Object.entries(G.p)){const d=Math.hypot(p.x-L.x,p.z-L.z);
+    if(p.lives>0&&!p.hid&&d<perto&&ve(L.x,L.z,p.x,p.z)){alvo=p;perto=d;L.seen=n}}
+  alvo=alvo||Object.values(G.p).find(p=>p.lives>0&&Math.hypot(p.x-L.x,p.z-L.z)<p.n);
+  if(alvo){L.tx=alvo.x;L.tz=alvo.z;L.espera=0}
+  const w=L.tx!==undefined&&rota(L.x,L.z,L.tx,L.tz);
+  if(!w||Math.hypot(L.tx-L.x,L.tz-L.z)<.1){L.espera+=dt;if(w&&L.espera<1.5)return;
+    const piso=[];M.forEach((lin,z)=>[...lin].forEach((c,x)=>c==='.'&&piso.push([x+.5,z+.5])));
+    L.seen='';L.espera=0;[L.tx,L.tz]=piso[Math.random()*piso.length|0];return}
+  if(cel(...w)==='D'&&!G.doors[k(...w)]){L.porta+=dt;if(L.porta>1.2){L.porta=0;abrir(k(...w),true)}return}
+  const dx=w[0]-L.x,dz=w[1]-L.z,d=Math.hypot(dx,dz)||1,v=Math.min(d,(G.day>4?2.4:1.15+.15*G.day)*dt);
+  L.x+=dx/d*v;L.z+=dz/d*v}
+
+function loop(agora){
+  const dt=Math.min(.05,Math.max(0,(agora-G.antes)/1000));G.antes=agora;
+  const vivo=!G.spec&&G.lives>0,L=G.L;G.t+=dt;G.prot-=dt;
+  const mx=(K.KeyW||0)-(K.KeyS||0),lx=(K.KeyD||0)-(K.KeyA||0);
+  const baixo=K.KeyC||vivo&&cantos(G.x,G.z,(a,b)=>cel(a,b)==='V'),corre=(K.ShiftLeft||K.ShiftRight)&&!baixo;
+  const v=(!vivo?3:baixo?.9:corre?2.8:1.7)*dt*(mx&&lx?.707:1);
+  const dx=(-Math.sin(G.yaw)*mx+Math.cos(G.yaw)*lx)*v,dz=(-Math.cos(G.yaw)*mx-Math.sin(G.yaw)*lx)*v;
+  if(!G.hid){if(!vivo||!bate(G.x+dx,G.z,baixo))G.x+=dx;if(!vivo||!bate(G.x,G.z+dz,baixo))G.z+=dz}
+  const eu={x:G.x,z:G.z,yaw:G.yaw,lives:G.lives,hid:G.hid,n:!vivo||G.hid||baixo||!(mx||lx)?0:corre?5:1.5};
+  if(!G.spec)G.p[me]=eu;
+  if(G.host===me){G.day=Math.min(5,1+(G.t/150|0));ia(dt)}
+  if(G.day>G.dia){G.dia=G.day;msg(G.day>4?'Dia 5. Lucas entrou em fúria!':'Dia '+G.day+'. Lucas está mais atento.')}
+  if(vivo&&G.prot<=0&&Math.hypot(L.x-G.x,L.z-G.z)<.5&&(!G.hid||L.seen===me))pego();
+  if(L.seen!==G.ouviu){G.ouviu=L.seen;if(L.seen)fala(FALAS[Math.random()*FALAS.length|0])}
+  for(const it of G.itens){
+    if(vivo&&!G.hid&&!G.picked.has(it.id)&&Math.hypot(it.x-G.x,it.z-G.z)<.45){G.picked.add(it.id);tx({t:'pick',id:it.id});bip(700,.3,.2);
+      msg(it.id===0?'Você pegou a chave da porta da frente.':it.id===1?'Você pegou a chave de fenda. Ela abre o portão da garagem.':LEMB[it.id-2],6)}
+    it.o.visible=!G.picked.has(it.id);it.o.rotation.y+=dt}
+  const lembr=[2,3,4,5].filter(i=>G.picked.has(i)).length;
+  if(vivo&&!G.hid)for(const[id,z]of[[0,5.5],[1,10.5]])if(Math.hypot(18.5-G.x,z-G.z)<.85){
+    if(G.picked.has(id))return acabar(lembr===4?'A verdade: vocês fugiram levando todas as provas contra Lucas.':id?'O segredo: a saída da garagem levou vocês embora.':'A fuga: vocês abriram a porta da frente e correram.');
+    msg(id?'O portão está parafusado. Ache a chave de fenda.':'Porta trancada. Ache a chave.',1)}
+  G.envio-=dt;
+  if(!G.spec&&G.envio<=0){G.envio=.1;tx({t:'s',...eu});
+    if(G.host===me){tx({t:'lucas',x:L.x,z:L.z,seen:L.seen,day:G.day});
+      if(Object.values(G.p).every(p=>p.lives<=0))return acabar('Os planos de Lucas: ninguém saiu da casa.')}}
+
+  for(const[n,p]of Object.entries(G.p)){if(n===me)continue;p.o=p.o||G.boneco(0x2f5f8a);p.o.position.lerp(new THREE.Vector3(p.x,0,p.z),.3);p.o.visible=p.lives>0&&!p.hid}
+  const lp=G.luc.position,ax=L.x-lp.x,az=L.z-lp.z;if(Math.hypot(ax,az)>.005)G.luc.rotation.y=Math.atan2(ax,az);lp.lerp(new THREE.Vector3(L.x,0,L.z),.35);
+
+  const outros=Object.entries(G.p).filter(([n,p])=>n!==me&&p.lives>0),ver=!vivo&&outros.length?outros[G.alvo%outros.length]:null;
+  let cx=G.x,cz=G.z,cy=!vivo?1.3:baixo?.45:1,giro=G.yaw;
+  if(ver&&G.olhos){const p=ver[1];cx=p.x;cz=p.z;cy=1;giro=p.yaw;if(p.o)p.o.visible=false}
+  G.cam.position.set(cx,cy,cz);G.cam.rotation.set(G.pit,giro,0);
+  $('bus').style.display=ver&&!G.olhos?'block':'none';
+  let dist=0;
+  if(ver){const x=ver[1].x-cx,z=ver[1].z-cz;dist=Math.round(Math.hypot(x,z)*2);
+    $('bus').style.transform=`rotate(${Math.atan2(Math.cos(giro)*x-Math.sin(giro)*z,-Math.sin(giro)*x-Math.cos(giro)*z)}rad)`}
+  const col=G.x<6?0:G.x<12?1:2,sala=G.z<4?['Quarto das Vítimas','Sala de Estar','Cozinha'][col]:G.z<8?'Corredor':['Escritório','Porão','Garagem'][col];
+  $('hud').textContent=!vivo?(ver?`Assistindo ${ver[0]}, a ${dist} m\nQ troca, F olhos, M menu`:'Ninguém vivo para assistir. M volta ao menu.')
+    :`${sala}. Dia ${G.day} de 5. Vidas: ${'♥'.repeat(G.lives)}\nChave: ${G.picked.has(0)?'sim':'não'}. Fenda: ${G.picked.has(1)?'sim':'não'}. Lembranças: ${lembr}/4\nWASD anda, Shift corre, C agacha, E porta e armário, M menu`;
+  $('arm').style.display=G.hid?'block':'none';
+  if((G.msgT-=dt)<0)$('msg').textContent='';
+  G.lampadas.forEach(l=>l.intensity=Math.random()<.03?.1:.6);
+  const perto=Math.hypot(L.x-cx,L.z-cz);if((G.bat-=dt)<0&&perto<5){bip(55,.18,.5);G.bat=.25+perto*.18}
+  R.render(G.S,G.cam);
+}
+
+onkeydown=e=>{if(!G)return;K[e.code]=1;if(e.repeat)return;
+  if(e.code==='KeyE')usar();if(e.code==='KeyQ')G.alvo++;if(e.code==='KeyF')G.olhos=!G.olhos;
+  if(e.code==='KeyM'){tx({t:'leave'});fim('Você saiu da partida.')}};
+onkeyup=e=>K[e.code]=0;
+onmousemove=e=>{if(G&&document.pointerLockElement){G.yaw-=e.movementX*.0018;G.pit=Math.max(-1.2,Math.min(1.2,G.pit-e.movementY*.0018))}};
+onresize=()=>{if(G){R.setSize(innerWidth,innerHeight);G.cam.aspect=innerWidth/innerHeight;G.cam.updateProjectionMatrix()}};
+
+ws.onmessage=e=>{const m=JSON.parse(e.data);
+  if(m.t==='in'){me=m.name;localStorage.token=m.token;$('ola').textContent='Conta: '+me;tela('menu');tx({t:'friends'})}
+  else if(m.t==='logout')localStorage.removeItem('token');
+  else if(m.t==='err')erro(m.msg);
+  else if(m.t==='friends')$('lista').textContent=m.list.map(f=>f.n+': '+(f.play?'jogando':f.on?'online':'offline')).join('\n')||'Você ainda não adicionou amigos.';
+  else if(m.t==='roster'){$('grupo').textContent=`Grupo ${m.code}\n${m.players.join(', ')}\nQuem começa: ${m.host}`;if(G)G.host=m.host}
+  else if(m.t==='start')comecar(m);
+  else if(!G)return;
+  else if(m.t==='s'){const p=G.p[m.name]||(G.p[m.name]={});if(G.host===me&&m.lives<p.lives)voltarLucas();Object.assign(p,m)}
+  else if(m.t==='lucas'){Object.assign(G.L,{x:m.x,z:m.z,seen:m.seen});G.day=m.day}
+  else if(m.t==='pick'){G.picked.add(m.id);msg(m.name+' pegou um item.')}
+  else if(m.t==='door'){G.doors[m.k]=m.open;if(G.portas[m.k])G.portas[m.k].visible=!m.open}
+  else if(m.t==='gone'){if(G.p[m.name]?.o)G.S.remove(G.p[m.name].o);delete G.p[m.name]}
+  else if(m.t==='end')fim(m.text)};
+</script>
+</body>
+</html>

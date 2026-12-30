@@ -176,7 +176,7 @@ function startGame(m){
  });
  // recognizable zones
  ROOMS.forEach((r,i)=>{
-   const sign=document.createElement('canvas');sign.width=256;sign.height=32;const c=sign.getContext('2d');c.fillStyle='#1b1715';c.fillRect(0,0,256,32);c.fillStyle='#c8b899';c.font='18px monospace';c.fillText(r[0].toUpper(),8,22);const label=new THREE.Mesh(new THREE.PlaneGeometry(2.5,.32),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(sign),transparent:true}));
+   const sign=document.createElement('canvas');sign.width=256;sign.height=32;const c=sign.getContext('2d');c.fillStyle='#1b1715';c.fillRect(0,0,256,32);c.fillStyle='#c8b899';c.font='18px monospace';c.fillText(r[0].toUpperCase(),8,22);const label=new THREE.Mesh(new THREE.PlaneGeometry(2.5,.32),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(sign),transparent:true}));
    label.position.set(r[1]+Math.min(r[2],2)/2,2.35,r[3]);G.scene.add(label);
  });
  // furniture and atmosphere
@@ -202,7 +202,7 @@ function startGame(m){
  // items
  itemDefs.forEach(d=>{
   if(G.picked.has(d.id))return;const o=new THREE.Mesh(new THREE.BoxGeometry(.22,.12,.22),new THREE.MeshStandardMaterial({color:d.color,emissive:d.color,emissiveIntensity:.15,roughness:.5}));
-  o.position.set(...d.room,0.35);o.name=d.name;o.userData.item=d;G.items.push(o);G.scene.add(o);
+  o.position.set(d.room[0],0.35,d.room[1]);o.name=d.name;o.userData.item=d;G.items.push(o);G.scene.add(o);
  });
  // lights
  G.flash=new THREE.SpotLight(0xffe7b0,2.7,14,Math.PI/8,.45,1);G.flash.target.position.set(0,0,-1);G.camera.add(G.flash,G.flash.target);
@@ -218,7 +218,7 @@ function startGame(m){
  G.cctv=new THREE.PerspectiveCamera(55,1,.05,50);
  G.cameraPositions=[[20.5,2.5,15],[5,2.5,4],[21,2.5,4],[17,2.5,10],[14,2.5,19],[29,1.5,19],[36,2.5,21],[29,2.5,12],[1,2.5,12],[36,2.5,9]];
  G.cameraIndex=0;
- G.cctvTarget=new THREE.RenderTarget(760,430,{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,format:THREE.RGBFormat});
+ G.cctvTarget=new THREE.WebGLRenderTarget(760,430,{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,format:THREE.RGBFormat});
  G.cctvCanvas=$('cameraCanvas');G.cctvCanvas.width=760;G.cctvCanvas.height=430;
  G.cameraTexture=new THREE.MeshBasicMaterial({map:G.cctvTarget.texture});
  G.monitor=makeBox(2,.8,.12,G.cameraTexture,24,1.6,12,'Monitor');

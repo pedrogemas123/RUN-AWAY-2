@@ -53,7 +53,9 @@ button:hover{filter:brightness(1.18)}
     <input id="email" type="email" placeholder="Email">
     <input id="senha" type="password" placeholder="Senha">
     <input id="nome" placeholder="Nome da conta">
-    <br><button id="entrar">ENTRAR</button><button id="criar">CRIAR CONTA</button>
+    <br><button id="entrar">ENTRAR COM EMAIL</button><button id="criar">CRIAR CONTA</button>
+    <br><button id="visitante">ENTRAR COMO VISITANTE</button>
+    <p class="small">Visitante entra sem cadastro e recebe um nome temporário.</p>
   </div>
 </div>
 <div id="menu" class="screen">
@@ -94,6 +96,7 @@ ws.onopen=()=>{if(localStorage.rw2token)tx({t:'resume',token:localStorage.rw2tok
 ws.onclose=()=>error('Conexão perdida. Recarregue a página.');
 $('entrar').onclick=()=>{audioCtx=audioCtx||new AudioContext();tx({t:'login',email:$('email').value,pass:$('senha').value})};
 $('criar').onclick=()=>tx({t:'signup',email:$('email').value,pass:$('senha').value,name:$('nome').value});
+$('visitante').onclick=()=>{localStorage.removeItem('rw2token');tx({t:'guest'})};
 $('jogar').onclick=()=>tx({t:'play',difficulty:$('dificuldade').value});
 $('continuar').onclick=()=>tx({t:'play',difficulty:$('dificuldade').value});
 $('espiar').onclick=()=>tx({t:'spec',name:$('alvo').value});
@@ -446,7 +449,7 @@ window.onmousemove=e=>{if(!G||G.cameraMode||G.keypadMode||document.pointerLockEl
 window.onresize=()=>{if(!G)return;G.camera.aspect=innerWidth/innerHeight;G.camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)};
 
 ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}
- if(m.t==='in'){me=m.name;localStorage.rw2token=m.token;$('ola').textContent='Conta: '+me;show('menu');tx({t:'friends'})}
+ if(m.t==='in'){me=m.name;if(m.token)localStorage.rw2token=m.token;else localStorage.removeItem('rw2token');$('ola').textContent=(m.guest?'Visitante: ':'Conta: ')+me;show('menu');if(!m.guest)tx({t:'friends'})}
  else if(m.t==='logout')localStorage.removeItem('rw2token');
  else if(m.t==='err')error(m.msg);
  else if(m.t==='friends')$('lista').textContent=m.list.map(f=>f.n+': '+(f.play?'jogando':f.on?'online':'offline')).join(' · ')||'Nenhum amigo.';

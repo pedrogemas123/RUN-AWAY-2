@@ -33,6 +33,8 @@ button:hover{filter:brightness(1.18)}
 #pause.on{display:flex}
 #inventory{display:none;position:fixed;z-index:12;right:18px;top:54px;width:240px;padding:12px;background:rgba(12,10,13,.94);border:1px solid #584044}
 #inventory.on{display:block}
+#itemDetails{min-height:42px;padding:8px 0;border-top:1px solid #403136;white-space:normal}
+#inventory button{width:calc(50% - 14px);padding:7px 4px;font-size:12px}
 .slot{display:flex;justify-content:space-between;gap:8px;margin:5px 0;padding:7px;border:1px solid #403136;cursor:pointer}
 .slot.selected{border-color:#ba9d67;background:#312419}
 #cameraView{display:none;position:fixed;z-index:11;left:50%;top:50%;transform:translate(-50%,-50%);width:min(760px,82vw);height:min(430px,74vh);border:12px solid #1d1b1a;box-shadow:0 0 50px #000;background:#080808}
@@ -67,7 +69,7 @@ button:hover{filter:brightness(1.18)}
 <div id="pause" class="screen"><div class="panel"><h2>PAUSA</h2><button id="resume">Retomar</button><button id="leave">Sair da partida</button></div></div>
 <div id="fim" class="screen"><h1 id="fimTitle">FIM</h1><p id="fimTxt"></p><button id="voltar">Voltar ao menu</button></div>
 <div id="hud"></div><div id="battery"><i id="batteryFill"></i></div><div id="crosshair"></div><div id="prompt"></div><div id="message"></div>
-<div id="inventory"><b>Inventário</b><div id="slots"></div><div class="small">I fecha · 1-9 seleciona · G solta</div></div>
+<div id="inventory"><b>Inventário</b><div id="slots"></div><div id="itemDetails" class="small">Selecione um item para ver os detalhes.</div><button id="useItem">Usar (U)</button><button id="examineItem">Examinar (X)</button><div class="small">I fecha · 1-9 seleciona · G solta</div></div>
 <div id="cameraView"><canvas id="cameraCanvas"></canvas><div id="cameraLabel"></div></div>
 <div id="keypad"><div id="code">----</div><div id="keypadGrid"></div><button id="keypadClose">Fechar</button></div>
 <div id="black"><h1>RUN WAY 2</h1></div><div id="erro"></div>
@@ -141,13 +143,14 @@ function makeDoor(x,z,rx=0,locked=false,id=''){const g=new THREE.Group();const p
 function makeProp(w,h,d,mat,x,y,z,name){const o=makeBox(w,h,d,mat,x,y,z,name);o.userData.prop=true;return o}
 
 const itemDefs=[
-{id:'key',name:'Chave da entrada',color:'#d0a84e',room:[20.5,18.5]},
-{id:'screwdriver',name:'Chave de fenda',color:'#9a9a90',room:[21.5,18.5]},
-{id:'battery',name:'Pilha',color:'#697c55',room:[34.5,21]},
-{id:'gear',name:'Engrenagem',color:'#aa5b32',room:[22.5,18.5]},
-{id:'fuse',name:'Fusível',color:'#c5aa67',room:[33.5,22.5]},
-{id:'document',name:'Diário rasgado',color:'#e2d4b0',room:[10.5,9]},
-{id:'cameraChip',name:'Chip da vigilância',color:'#57858c',room:[25.5,13]}
+{id:'key',name:'Chave da entrada',color:'#d0a84e',room:[20.5,18.5],description:'Uma chave antiga da porta principal. Use-a perto da entrada.'},
+{id:'screwdriver',name:'Chave de fenda',color:'#9a9a90',room:[21.5,18.5],description:'Ferramenta necessária para abrir o compartimento do motor.'},
+{id:'battery',name:'Pilha',color:'#697c55',room:[34.5,21],description:'Pilha reserva. Use para recuperar até 35% da lanterna.'},
+{id:'gear',name:'Engrenagem',color:'#aa5b32',room:[22.5,18.5],description:'Peça de reposição do mecanismo do carro.'},
+{id:'fuse',name:'Fusível',color:'#c5aa67',room:[33.5,22.5],description:'Fusível automotivo. Necessário para consertar o carro.'},
+{id:'document',name:'Diário rasgado',color:'#e2d4b0',room:[10.5,9],description:'“1947 abre o painel. A dobradiça da estante esconde a passagem. O chip e um cabo estão no circuito da vigilância.”'},
+{id:'cameraChip',name:'Chip da vigilância',color:'#57858c',room:[25.5,13],description:'Módulo de vídeo antigo. Leve ao painel elétrico para restaurar as câmeras.'},
+{id:'wire',name:'Cabo elétrico',color:'#8b7560',room:[36,21],description:'Cabo de alimentação isolado. Com o chip, restaura a sala de câmeras.'}
 ];
 const spawnPositions=[[20.5,19.5],[21.5,19.5],[19.5,19.5],[20.5,20.5]];
 function createPlayerAvatar(name,x,z){
@@ -229,6 +232,12 @@ function applyCarFixed(){
  if(G.carPaint)G.carPaint.emissive.setHex(0x130700);
  updateInventory();
 }
+function setHousePower(on,sync=true){
+ if(!G)return;const powered=!!on;if(G.power===powered)return;
+ G.power=powered;G.lights?.forEach(light=>{light.intensity=powered?.55:.08});
+ if(powered)G.lastCameraRender=0;
+ if(sync)tx({t:'power',on:powered});
+}
 
 function startGame(m){
  if(!window.THREE)return error('Biblioteca 3D não carregou.');
@@ -244,7 +253,7 @@ function startGame(m){
   inventory:new Map(),selected:null,lives:3,protected:3,spectator:!playerNames.includes(me),alvoSpec:0,doors:{},
   items:[],picked:new Set(m.picked||[]),difficulty:m.difficulty||$('dificuldade').value,message:'',messageTime:0,
   lucas:{x:15,z:4,yaw:0,state:'Patrulhando',target:null,lastSeen:null,search:0,rest:0,doors:null},host:playerNames[0]===me,
-  doorsOpen:{},gameTime:0,noise:0,uiCode:'',cameraMode:false,keypadMode:false,secret:false,power:true,
+  doorsOpen:{},gameTime:0,noise:0,uiCode:'',cameraMode:false,keypadMode:false,secret:false,power:m.power===true,
   players:{},playerModels:{},lastStateSync:0,lastLucasSync:0,catchCooldown:{},dead:false,deadStateSent:false,followName:null,
   carFixed:m.carFixed===true,firstFrame:true};
  G.scene.fog=new THREE.FogExp2(0x09090b,.027);G.scene.add(new THREE.AmbientLight(0x706a78,.32));
@@ -307,6 +316,7 @@ function startGame(m){
  // attic beams and ladder
  for(let i=0;i<5;i++){makeBox(.18,2.6,5,matWood,35+i*1.2,1.3,21,'Viga');}
  makeDoor(20.5,17.5,0,true,'garageGate');makeDoor(20.5,1,0,true,'frontDoor');makeDoor(24.5,11,Math.PI/2,false,'cameraDoor');
+ G.powerPanel=makeProp(.6,1,.14,matMetal,37.5,1.1,20.8,'Painel elétrico');G.powerPanel.userData.powerPanel=true;G.powerPanel.userData.solid=true;colliders.set(key(37.5,20.8),G.powerPanel);
  // secret bookshelf
  G.secretShelf=makeProp(2.4,2.2,.45,matWood,10.5,1.1,10.5,'Estante secreta');G.secretShelf.userData.secret=true;G.secretShelf.userData.solid=true;
  setSecretPassage(m.secret===true);
@@ -322,7 +332,7 @@ function startGame(m){
  G.scene.add(new THREE.HemisphereLight(0x77719a,0x17110f,.3));
  for(let i=0;i<18;i++){
   const x=3+(i*7)%38,z=2+(i*4)%20;
-  const l=new THREE.PointLight(i%5===0?0xff4b36:0xffce91,.55,7);l.position.set(x,2.06,z);G.scene.add(l);G.lights=G.lights||[];G.lights.push(l);
+  const l=new THREE.PointLight(i%5===0?0xff4b36:0xffce91,G.power?.55:.08,7);l.position.set(x,2.06,z);G.scene.add(l);G.lights=G.lights||[];G.lights.push(l);
   makeBox(.38,.07,.28,matMetal,x,2.25,z,'Arandela antiga');
   const bulb=new THREE.Mesh(new THREE.SphereGeometry(.09,8,6),new THREE.MeshBasicMaterial({color:i%5===0?0xff715d:0xffd18a}));
   bulb.position.set(x,2.15,z);G.scene.add(bulb);
@@ -372,12 +382,43 @@ function updateInventory(){
   const s=document.createElement('div');s.className='slot'+(G.selected===id?' selected':'');s.textContent=item.name;s.onclick=()=>{G.selected=id;updateInventory()};
   slots.appendChild(s);
  }
+ const selected=G.selected&&itemDefs.find(item=>item.id===G.selected);
+ $('itemDetails').textContent=selected?selected.description:'Selecione um item para ver os detalhes.';
 }
+function examineSelectedItem(){
+ if(!G?.selected){message('Selecione um item no inventário primeiro.',3);return}
+ const item=itemDefs.find(entry=>entry.id===G.selected);
+ message(item?item.description:'Não há informações sobre este item.',6);
+}
+function useSelectedItem(){
+ if(!G?.selected||!G.inventory.has(G.selected)){message('Selecione um item no inventário primeiro.',3);return}
+ const id=G.selected;
+ if(id==='battery'){
+  if(G.bat>=99){message('A lanterna já está carregada.',3);return}
+  G.bat=Math.min(100,G.bat+35);G.inventory.delete(id);G.selected=null;updateInventory();message('Pilha instalada. Lanterna em '+Math.ceil(G.bat)+'%.',4);sound(440,.2,.08,'triangle');return;
+ }
+ if(id==='key'){
+  const door=G.doors.frontDoor;
+  if(Math.hypot(G.x-door.position.x,G.z-door.position.z)>1.7){message('A chave serve para a entrada principal. Chegue perto da porta.',4);return}
+  interact();return;
+ }
+ if(id==='cameraChip'||id==='wire'){
+  if(Math.hypot(G.x-G.powerPanel.position.x,G.z-G.powerPanel.position.z)>1.7){message('Leve o chip e o cabo ao painel elétrico.',4);return}
+  interact();return;
+ }
+ if(id==='screwdriver'||id==='gear'||id==='fuse'){
+  if(Math.hypot(G.x-G.carInteraction.position.x,G.z-G.carInteraction.position.z)>1.7){message('Leve esta peça ao carro, junto com as outras ferramentas necessárias.',4);return}
+  interact();return;
+ }
+ if(id==='document'){examineSelectedItem();return}
+ message('Este item não pode ser usado agora.',3);
+}
+$('useItem').onclick=useSelectedItem;$('examineItem').onclick=examineSelectedItem;
 function giveItem(id){
  const d=itemDefs.find(x=>x.id===id);if(!d||G.inventory.has(id))return;
  G.inventory.set(id,{name:d.name});G.selected=id;updateInventory();
  sound(520,.25,.12,'triangle');
- message(id==='document'?'Diário: “1947 abre o painel. A dobradiça da estante da biblioteca esconde a passagem.”':'Pegou: '+d.name,6);
+ message(id==='document'?'O diário aponta para o painel, a estante e o circuito das câmeras.':'Pegou: '+d.name,6);
  tx({t:'pick',id});
 }
 function dropSelected(){
@@ -428,6 +469,12 @@ function interact(){
   if(d.id==='garageGate'&&d.open&&G.inventory.has('exitPass'))finish('Você consertou o carro e escapou pela garagem.');
   return;
  }
+ if(o.userData.powerPanel){
+  if(G.power){message('A vigilância e a iluminação estão funcionando.',3);return}
+  const missing=['cameraChip','wire'].filter(id=>!G.inventory.has(id)).map(id=>itemDefs.find(item=>item.id===id).name);
+  if(missing.length){message('O painel precisa de: '+missing.join(' e ')+'.',5);sound(110,.2,.08,'square');return}
+  G.inventory.delete('cameraChip');G.inventory.delete('wire');G.selected=null;updateInventory();setHousePower(true);message('Circuito restaurado. As câmeras e as luzes voltaram.',6);sound(660,.45,.12,'triangle');return;
+ }
  if(o.userData.hiding){G.hidden=true;G.camera.position.y=.65;message('Escondido. E para sair. Lucas pode verificar este armário.',4);sound(90,.18,.08,'square');return}
  if(o.userData.secret){
   if(!G.inventory.has('document')){message('A estante parece esconder um mecanismo. Procure uma pista na biblioteca.',4);return}
@@ -449,7 +496,7 @@ function movePlayer(dt){
  if(G.crouched)G.noise=Math.max(G.noise,1);else G.noise=Math.max(G.noise,(G.keys.ShiftLeft||G.keys.ShiftRight)?5:2);
  const nx=G.x+dx,nz=G.z+dz;
  if(canMove(nx,G.z))G.x=nx;if(canMove(G.x,nz))G.z=nz;
- G.camera.position.set(G.x,G.crouched?.85:1.7,G.z);
+ G.camera.position.x=G.x;G.camera.position.z=G.z;
 }
 function canMove(x,z){
  if(x<1.3||z<1.3||x>40.7||z>22.7)return false;
@@ -544,6 +591,7 @@ function updateLucas(dt){
 function openCamera(){
  G.cameraMode=!G.cameraMode;$('cameraView').classList.toggle('on',G.cameraMode);
  if(G.cameraMode){
+  if(!G.power){G.cameraMode=false;$('cameraView').classList.remove('on');message('Sem energia. Restaure o circuito no painel elétrico.',5);return}
   G.cameraIndex=0;document.exitPointerLock();
   $('cameraView').appendChild(renderer.domElement);renderer.domElement.style.position='absolute';renderer.domElement.style.inset='12px';renderer.domElement.style.width='calc(100% - 24px)';renderer.domElement.style.height='calc(100% - 24px)';
   renderer.setSize($('cameraView').clientWidth-24,$('cameraView').clientHeight-24);
@@ -598,27 +646,31 @@ function loop(now){
  }
  updateRemotePlayers(dt);
  updateSpectatorCamera();
+ if(!G.spectator&&!G.cameraMode){
+  const cameraHeight=G.hidden?.65:G.crouched?.85:1.7;
+  G.camera.position.y+=(cameraHeight-G.camera.position.y)*(1-Math.exp(-dt*12));
+ }
  if(G.messageTime>0){G.messageTime-=dt;$('message').textContent=G.message}else{$('message').textContent=''}
  if(G.cameraMode){
   $('cameraLabel').textContent=(G.cameraIndex+1)+' / '+G.cameraNames[G.cameraIndex];
  }
  const cameraPos=G.cameraPositions[G.cameraIndex],cameraTarget=G.cameraTargets[G.cameraIndex];
  G.cctv.position.set(cameraPos[0],cameraPos[1],cameraPos[2]);G.cctv.lookAt(cameraTarget[0],cameraTarget[1],cameraTarget[2]);
- if(G.gameTime-G.lastCameraRender>=.15){
+ if(G.power&&G.gameTime-G.lastCameraRender>=.15){
   G.lastCameraRender=G.gameTime;const monitorVisible=G.monitor.visible;G.monitor.visible=false;G.cctv.aspect=760/430;G.cctv.updateProjectionMatrix();
   renderer.setRenderTarget(G.cctvTarget);renderer.render(G.scene,G.cctv);renderer.setRenderTarget(null);G.monitor.visible=monitorVisible;
  }
  G.flash.intensity=G.flashlight&&G.bat>0?2.7:0;
  if(G.cameraMode){G.cctv.aspect=renderer.domElement.clientWidth/renderer.domElement.clientHeight;G.cctv.updateProjectionMatrix()}
- G.lights?.forEach((l,i)=>{if(G.gameTime%7<.04&&i%7===0)l.intensity=.12;else if(l.intensity<.55)l.intensity=.55});
+ G.lights?.forEach((l,i)=>{if(!G.power)l.intensity=.08;else if(G.gameTime%7<.04&&i%7===0)l.intensity=.12;else if(l.intensity<.55)l.intensity=.55});
  // interaction and escape state
  const o=nearestInteract();$('prompt').style.display=o&&!G.cameraMode&&!G.hidden?'block':'none';
- if(o){$('prompt').textContent=o.userData.item?'E pegar '+o.userData.item.name:o.userData.car?(G.carFixed?'E verificar carro':'E consertar carro'):o.userData.door?(o.userData.open?'E fechar':'E abrir'):o.userData.hiding?'E entrar no esconderijo':o.userData.secret?'E mover estante':o.name==='Monitor'||o===G.monitor?'E observar câmeras':o.name==='Painel de acesso'?'E digitar código':'E interagir'}
+ if(o){$('prompt').textContent=o.userData.item?'E pegar '+o.userData.item.name:o.userData.car?(G.carFixed?'E verificar carro':'E consertar carro'):o.userData.door?(o.userData.open?'E fechar':'E abrir'):o.userData.hiding?'E entrar no esconderijo':o.userData.secret?'E mover estante':o.userData.powerPanel?(G.power?'E verificar circuito':'E restaurar energia'):o.name==='Monitor'||o===G.monitor?'E observar câmeras':o.name==='Painel de acesso'?'E digitar código':'E interagir'}
  if(!G.spectator&&!G.hidden){
   if(Math.hypot(G.x-G.doors.frontDoor?.position.x,G.z-G.doors.frontDoor?.position.z)<1&&G.inventory.has('key')&&G.inventory.has('exitPass')){finish('Você encontrou a saída e escapou da casa de Lucas.');return}
  }
  const room=roomName(G.x,G.z);
- $('hud').textContent='RUN WAY 2  |  '+room+'\nVidas: '+'♥'.repeat(G.lives)+'  Bateria: '+Math.ceil(G.bat)+'%  Estado: '+G.lucas.state+'\nF lanterna · Ctrl/C agacha · I inventário · E interage · Esc pausa'+(G.spectator?'\nEspectando: '+(G.followName||'ninguém')+' · Tab alterna':'');
+ $('hud').textContent='RUN WAY 2  |  '+room+'\nVidas: '+'♥'.repeat(G.lives)+'  Bateria: '+Math.ceil(G.bat)+'%  Energia: '+(G.power?'ligada':'desligada')+'  Estado: '+G.lucas.state+'\nF lanterna · Ctrl/C agacha · I inventário · U usa · X examina · E interage · Esc pausa'+(G.spectator?'\nEspectando: '+(G.followName||'ninguém')+' · Tab alterna':'');
  renderer.render(G.scene,G.camera);
 }
 
@@ -629,7 +681,10 @@ window.onkeydown=e=>{
  if(e.code==='Tab'&&G.spectator){e.preventDefault();cycleSpectator()}
  if(e.code==='KeyE')interact();
  if(e.code==='KeyI')$('inventory').classList.toggle('on');
+ if(e.code==='KeyU')useSelectedItem();
+ if(e.code==='KeyX')examineSelectedItem();
  if(e.code==='KeyF')G.flashlight=!G.flashlight;
+ if(e.code==='ControlLeft'||e.code==='ControlRight')e.preventDefault();
  if(e.code==='KeyC'||e.code==='ControlLeft'||e.code==='ControlRight')G.crouched=!G.crouched;
  if(e.code==='KeyG')dropSelected();
  if(e.code==='Digit1'||e.code==='Digit2'||e.code==='Digit3'||e.code==='Digit4'||e.code==='Digit5'||e.code==='Digit6'||e.code==='Digit7'||e.code==='Digit8'||e.code==='Digit9'){
@@ -659,8 +714,9 @@ ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}
  }
  else if(m.t==='secret'&&G){setSecretPassage(m.open===true);message(m.open?'A passagem secreta foi aberta.':'A estante secreta foi fechada.',3)}
  else if(m.t==='car'&&G){applyCarFixed();message('A equipe consertou o carro. A saída da garagem está liberada.',4)}
+ else if(m.t==='power'&&G){setHousePower(m.on===true,false);message(m.on?'A vigilância foi restaurada.':'A energia caiu.',4)}
  else if(m.t==='pick'&&G){G.picked.add(m.id);for(const o of G.items){if(o.userData.item?.id===m.id)o.visible=false}}
- else if(m.t==='door'&&G){const d=G.doors[m.k];if(d){d.userData.open=m.open;d.rotation.y=d.userData.baseRot+(m.open?Math.PI*.48:0)}}
+ else if(m.t==='door'&&G){const d=G.doors[m.k];if(d){d.userData.open=m.open;if(m.open)d.userData.locked=false;d.rotation.y=d.userData.baseRot+(m.open?Math.PI*.48:0)}}
  else if(m.t==='end'&&G)finish(m.text);
 };
 </script>
